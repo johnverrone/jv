@@ -1,0 +1,314 @@
+/* GLSL for "Last Call". Shared noise helpers are inlined per shader. */
+
+const NOISE = /* glsl */ `
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+float noise(vec2 p){
+	vec2 i = floor(p), f = fract(p);
+	vec2 u = f*f*(3.0-2.0*f);
+	return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), u.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), u.x), u.y);
+}
+float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ v += a*noise(p); p *= 2.03; a *= 0.5; } return v; }
+`;
+
+/* ------------------------------------------------------------------ road */
+
+export const roadShader = {
+	name: 'WetRoad',
+	uniforms: {
+		color: { value: null },
+		tDiffuse: { value: null },
+		textureMatrix: { value: null },
+		uTime: { value: 0 },
+		uCam: { value: [0, 0, 0] },
+		uFogColor: { value: [0, 0, 0] },
+		uFogDensity: { value: 0.009 },
+		uDawn: { value: 0 },
+		uLampStart: { value: 0 },
+		uLampSpacing: { value: 36 },
+		uLampPower: { value: 1 }
+	},
+	vertexShader: /* glsl */ `
+		uniform mat4 textureMatrix;
+		varying vec4 vRefl;
+		varying vec3 vWorld;
+		void main(){
+			vRefl = textureMatrix * vec4(position, 1.0);
+			vec4 w = modelMatrix * vec4(position, 1.0);
+			vWorld = w.xyz;
+			gl_Position = projectionMatrix * viewMatrix * w;
+		}
+	`,
+	fragmentShader: /* glsl */ `
+		uniform vec3 color;
+		uniform sampler2D tDiffuse;
+		uniform float uTime, uFogDensity, uDawn, uLampStart, uLampSpacing, uLampPower;
+		uniform vec3 uCam, uFogColor;
+		varying vec4 vRefl;
+		varying vec3 vWorld;
+		${NOISE}
+		float band(float x, float c, float w){ return smoothstep(w, w*0.5, abs(x-c)); }
+
+		void main(){
+			vec2 p = vWorld.xz;
+			float ax = abs(p.x);
+			float grit = noise(p*14.0)*0.5 + noise(p*47.0)*0.5;
+
+			float road = 1.0 - smoothstep(4.3, 4.5, ax);
+			float shoulder = (1.0 - road) * (1.0 - smoothstep(5.8, 6.6, ax));
+			float dirt = 1.0 - road - shoulder;
+
+			vec3 albedo = vec3(0.05, 0.052, 0.06) * (0.7 + 0.6*grit) * road
+				+ vec3(0.08, 0.075, 0.07) * (0.5 + grit) * shoulder
+				+ vec3(0.03, 0.032, 0.03) * (0.5 + fbm(p*0.4)) * dirt;
+
+			// paint: double yellow center, white edges, dashed... no, two-lane highway
+			float yellow = band(p.x, -0.16, 0.07) + band(p.x, 0.16, 0.07);
+			float white = band(ax, 4.1, 0.08);
+			float wear = smoothstep(0.25, 0.6, noise(p*vec2(3.0, 0.6)));
+			float paint = (yellow + white) * wear;
+			albedo = mix(albedo, vec3(0.75, 0.55, 0.12), yellow*wear);
+			albedo = mix(albedo, vec3(0.8), white*wear);
+
+			// sodium streetlight pools, lamps alternate sides
+			float jf = (uLampStart - p.y) / uLampSpacing;
+			vec3 lamps = vec3(0.0);
+			for (int k = -1; k <= 1; k++){
+				float j = floor(jf + 0.5) + float(k);
+				float side = mod(j, 2.0) < 0.5 ? 1.0 : -1.0;
+				vec2 d = p - vec2(side*4.0, uLampStart - j*uLampSpacing);
+				lamps += exp(-dot(d,d) / 34.0);
+			}
+			vec3 light = vec3(1.0, 0.52, 0.2) * lamps * 1.7 * uLampPower;
+
+			// our headlights
+			float ahead = uCam.z - p.y;
+			float beam = 0.0;
+			for (int s = 0; s < 2; s++){
+				float hx = uCam.x + (s == 0 ? -0.75 : 0.75);
+				float spread = 0.5 + ahead*0.2;
+				beam += exp(-pow(p.x - hx, 2.0) / (2.0*spread*spread));
+			}
+			beam *= smoothstep(1.0, 6.0, ahead) * exp(-ahead/30.0);
+			light += vec3(1.0, 0.92, 0.78) * beam * 1.6;
+			light += vec3(0.06, 0.07, 0.11) + uDawn * vec3(0.55, 0.38, 0.4);
+
+			vec3 col = albedo * light;
+
+			// wet reflection: puddles are glassy, the rest is a streaky smear
+			float puddle = smoothstep(0.5, 0.72, fbm(p*vec2(0.28, 0.18) + 4.0));
+			float wet = (road*mix(0.45, 1.0, puddle) + shoulder*0.15) * (1.0 - paint*0.6);
+			vec2 wob = (vec2(noise(p*vec2(1.2, 0.5) + uTime*0.05), noise(p*vec2(1.2, 0.5) + 19.0)) - 0.5) * mix(0.03, 0.003, puddle);
+			// smear vertically like light on wet asphalt; per-pixel jitter hides the taps
+			vec3 refl = vec3(0.0);
+			float streak = mix(0.035, 0.008, puddle);
+			float jit = hash(gl_FragCoord.xy + fract(uTime)*17.0);
+			for (int i = 0; i < 8; i++){
+				vec4 uv = vRefl;
+				float o = ((float(i) + jit) / 8.0 - 0.5) * streak;
+				uv.xy += (wob + vec2(0.0, o)) * uv.w;
+				refl += texture2DProj(tDiffuse, uv).rgb;
+			}
+			refl /= 8.0;
+			vec3 V = normalize(uCam - vWorld);
+			float fres = 0.3 + 0.7*pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0);
+			col += refl * wet * fres * 0.9;
+
+			float dist = length(vWorld - uCam);
+			float f = 1.0 - exp(-pow(uFogDensity*dist, 2.0));
+			col = mix(col, uFogColor, f);
+			gl_FragColor = vec4(col, 1.0);
+		}
+	`
+};
+
+/* ------------------------------------------------------------------- sky */
+
+export const skyShader = {
+	uniforms: {
+		uTime: { value: 0 },
+		uDawn: { value: 0 },
+		uFogColor: { value: [0, 0, 0] }
+	},
+	vertexShader: /* glsl */ `
+		varying vec3 vDir;
+		void main(){
+			vDir = position;
+			gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+		}
+	`,
+	fragmentShader: /* glsl */ `
+		uniform float uTime, uDawn;
+		uniform vec3 uFogColor;
+		varying vec3 vDir;
+		float h1(float x){ return fract(sin(x*127.1)*43758.5453); }
+		float n1(float x){ float i = floor(x), f = fract(x); return mix(h1(i), h1(i+1.0), f*f*(3.0-2.0*f)); }
+		float hash13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x+p.y)*p.z); }
+
+		void main(){
+			vec3 d = normalize(vDir);
+			float h = d.y;
+			float az = atan(d.x, -d.z);
+
+			vec3 night = mix(vec3(0.1, 0.05, 0.1), vec3(0.018, 0.022, 0.055), smoothstep(0.0, 0.16, h));
+			night = mix(night, vec3(0.004, 0.005, 0.014), smoothstep(0.14, 0.7, h));
+			night += vec3(0.3, 0.1, 0.04) * exp(-max(h, 0.0)*16.0) * (0.35 + 0.65*smoothstep(1.2, 0.0, abs(az)));
+
+			vec3 cell = floor(d*280.0);
+			float s = hash13(cell);
+			float star = step(0.998, s) * smoothstep(0.03, 0.3, h) * (0.55 + 0.45*sin(uTime*1.7 + s*300.0));
+			night += vec3(0.85, 0.88, 1.0) * star * 0.9;
+
+			vec3 dawn = mix(vec3(1.05, 0.42, 0.22), vec3(0.38, 0.18, 0.32), smoothstep(0.0, 0.2, h));
+			dawn = mix(dawn, vec3(0.07, 0.08, 0.22), smoothstep(0.18, 0.8, h));
+			vec3 sunDir = normalize(vec3(0.0, mix(-0.05, 0.045, uDawn), -1.0));
+			float sd = max(dot(d, sunDir), 0.0);
+			dawn += vec3(4.0, 1.9, 0.8) * smoothstep(0.99985, 0.9999, sd) * 3.0;
+			dawn += vec3(1.4, 0.55, 0.25) * pow(sd, 18.0) * 0.6;
+
+			vec3 col = mix(night, dawn, smoothstep(0.0, 1.0, uDawn));
+
+			float ridge = 0.01 + 0.03*n1(az*2.6 + 3.0) + 0.016*n1(az*9.0) + 0.005*n1(az*31.0);
+			float m = smoothstep(ridge + 0.0015, ridge - 0.0015, h);
+			col = mix(col, mix(vec3(0.008, 0.008, 0.016), vec3(0.16, 0.08, 0.12), uDawn), m);
+
+			col = mix(col, uFogColor, smoothstep(0.0, -0.04, h));
+			gl_FragColor = vec4(col, 1.0);
+		}
+	`
+};
+
+/* ------------------------------------------------------ rain on the glass */
+
+export const rainShader = {
+	uniforms: {
+		tDiffuse: { value: null },
+		uTime: { value: 0 },
+		uRain: { value: 1 },
+		uRes: { value: [1, 1] }
+	},
+	vertexShader: /* glsl */ `
+		varying vec2 vUv;
+		void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+	`,
+	fragmentShader: /* glsl */ `
+		uniform sampler2D tDiffuse;
+		uniform float uTime, uRain;
+		uniform vec2 uRes;
+		varying vec2 vUv;
+
+		float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+
+		// beads that sit on the glass, fade in and out. xy = lens offset, z = mask
+		vec3 beads(vec2 uv, float scale, float t, float density){
+			vec2 g = uv*scale;
+			vec2 id = floor(g);
+			vec2 gv = fract(g) - 0.5;
+			float n = h21(id);
+			vec2 c = (vec2(n, h21(id + n)) - 0.5) * 0.7;
+			float size = mix(0.1, 0.32, h21(id + 7.3));
+			float life = fract(t*0.07 + n*9.0);
+			float fade = smoothstep(0.0, 0.02, life) * smoothstep(1.0, 0.75, life) * step(n, density);
+			vec2 d = gv - c;
+			float m = smoothstep(size, size*0.7, length(d*vec2(1.0, 0.9))) * fade;
+			return vec3(d/size*step(0.001, m), m);
+		}
+
+		// drops that run down the glass. xy = offset, z = mask, w = wiped trail
+		vec4 runners(vec2 uv, float t){
+			const float COLS = 7.0;
+			vec2 g = vec2(uv.x*COLS, uv.y);
+			float col = floor(g.x);
+			float n = h21(vec2(col, 3.7));
+			if (n < 0.35) return vec4(0.0);
+			float speed = 0.04 + n*0.09;
+			float cyc = t*speed + n*5.0;
+			float headY = 1.25 - fract(cyc)*1.7;
+			float x = (fract(g.x) - 0.5) - (n - 0.5)*0.5 - sin(g.y*9.0 + n*20.0)*0.06;
+			vec2 d = vec2(x, (g.y - headY)*COLS*0.9);
+			float head = smoothstep(0.2, 0.13, length(d));
+			float above = g.y - headY;
+			float trailZone = step(0.0, above) * smoothstep(0.45, 0.0, above);
+			float cy = fract(g.y*28.0) - 0.5;
+			float keep = step(0.55, h21(vec2(col, floor(g.y*28.0) + floor(cyc)*31.0)));
+			float bead = smoothstep(0.07, 0.04, length(vec2(x, cy*COLS/28.0*0.9*4.0))) * trailZone * keep;
+			float wiped = smoothstep(0.14, 0.05, abs(x)) * trailZone;
+			float m = max(head, bead);
+			return vec4(d*m*3.0 + vec2(x, cy)*bead, m, wiped);
+		}
+
+		void main(){
+			vec2 uv = vUv;
+			vec3 base = texture2D(tDiffuse, uv).rgb;
+			if (uRain < 0.002){ gl_FragColor = vec4(base, 1.0); return; }
+
+			vec2 auv = vec2(uv.x*uRes.x/uRes.y, uv.y);
+			vec3 a = beads(auv, 12.0, uTime, 0.5);
+			vec3 b = beads(auv + 3.1, 26.0, uTime*1.3, 0.45);
+			vec4 r = runners(auv, uTime);
+
+			vec2 off = a.xy + b.xy + r.xy*0.6;
+			float mask = clamp(a.z + b.z + r.z, 0.0, 1.0) * smoothstep(0.0, 0.25, uRain);
+			float clear = clamp(r.w + mask, 0.0, 1.0);
+
+			// each drop is a tiny fisheye: flip and widen what's behind it
+			vec2 luv = uv - off*0.09;
+			vec3 lens = (texture2D(tDiffuse, luv).rgb*0.5
+				+ texture2D(tDiffuse, luv + vec2(0.004, 0.0)).rgb*0.25
+				+ texture2D(tDiffuse, luv - vec2(0.0, 0.004)).rgb*0.25) * 1.35;
+			float rim = smoothstep(0.55, 1.0, length(off)) * mask;
+			float spec = smoothstep(0.25, 0.0, length(off - vec2(-0.35, 0.45))) * mask;
+
+			vec2 px = 11.0 / uRes;
+			vec3 blur = base*0.2;
+			for (int i = 0; i < 12; i++){
+				float a2 = float(i) * 2.39996;
+				float rr = sqrt(float(i) + 0.5) / 3.5;
+				blur += texture2D(tDiffuse, uv + vec2(cos(a2), sin(a2))*rr*px).rgb * (0.8/12.0);
+			}
+			vec3 fogged = blur*0.8 + vec3(0.01, 0.012, 0.02);
+
+			vec3 col = mix(base, fogged, uRain*(1.0 - clear)*0.95);
+			col = mix(col, lens, mask);
+			col *= 1.0 - rim*0.45;
+			col += vec3(0.35, 0.33, 0.38) * spec * uRain;
+			gl_FragColor = vec4(col, 1.0);
+		}
+	`
+};
+
+/* -------------------------------------------- final grade (sRGB space) */
+
+export const gradeShader = {
+	uniforms: {
+		tDiffuse: { value: null },
+		uTime: { value: 0 },
+		uRes: { value: [1, 1] },
+		uCA: { value: 0.007 },
+		uGrain: { value: 0.07 }
+	},
+	vertexShader: rainShader.vertexShader,
+	fragmentShader: /* glsl */ `
+		uniform sampler2D tDiffuse;
+		uniform float uTime, uCA, uGrain;
+		uniform vec2 uRes;
+		varying vec2 vUv;
+		float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+		void main(){
+			vec2 uv = vUv;
+			vec2 d = uv - 0.5;
+			vec2 off = d * dot(d, d) * uCA * 4.0;
+			vec3 col = vec3(
+				texture2D(tDiffuse, uv - off).r,
+				texture2D(tDiffuse, uv).g,
+				texture2D(tDiffuse, uv + off).b
+			);
+			float vig = smoothstep(0.9, 0.3, length(d*vec2(1.0, 0.85))*1.15);
+			col *= mix(0.45, 1.0, vig);
+			float l = dot(col, vec3(0.299, 0.587, 0.114));
+			col += vec3(-0.008, 0.0, 0.02) * (1.0 - l);
+			col += (hash(floor(uv*uRes) + fract(uTime*7.0)*91.0) - 0.5) * uGrain;
+			col *= 0.975 + 0.025*sin(uv.y*uRes.y*1.6);
+			gl_FragColor = vec4(col, 1.0);
+		}
+	`
+};
