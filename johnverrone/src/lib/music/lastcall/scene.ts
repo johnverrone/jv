@@ -7,7 +7,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import type { Track } from '../2026';
 import { GLASSES, type Stroke } from './glasses';
-import { roadShader, skyShader, rainShader, gradeShader } from './shaders';
+import { makeRoadShader, skyShader, rainShader, gradeShader } from './shaders';
+import { START_Z, along, curveGLSL, frameAt, setEnding, turnRate } from './curve';
+import { TUNNEL_SPACING, buildWorld } from './world';
 import { FONTS, glowTexture, mileMarkerTexture, textTexture } from './textures';
 
 export interface DriveFrame {
@@ -41,9 +43,12 @@ export interface Drive {
 
 const LANE_X = 1.9;
 const EYE = 1.25;
-const START_Z = 34;
 const FIRST_SIGN_Z = -70;
-const SPACING = 80;
+const SPACING = 100;
+/** The tunnel sits between these two signs, the overpass after another. */
+const TUNNEL_AFTER = 5;
+const OVERPASS_AFTER = 2;
+const signZ = (i: number) => FIRST_SIGN_Z - i * SPACING;
 const DWELL = 21;
 const FINALE_DWELL = 38;
 const LAMP_SPACING = 36;
@@ -149,7 +154,7 @@ const DARK = new THREE.MeshBasicMaterial({ color: 0x060609 });
 
 function buildSign(track: Track, index: number, finale: boolean): Sign {
 	const side = finale ? 0 : index % 2 === 0 ? 1 : -1;
-	const z = FIRST_SIGN_Z - index * SPACING;
+	const z = signZ(index);
 	const group = new THREE.Group();
 	const parts: NeonPart[] = [];
 	const accent = new THREE.Color(track.accent);
@@ -237,12 +242,9 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 	group.add(drink.mesh);
 	parts.push({ mat: drink.mat, base: glassColor.clone(), gain: 1.1 });
 
-	if (finale) {
-		group.position.set(0, 0, z);
-	} else {
-		group.position.set(side * 11, 0, z);
-		group.rotation.y = -side * 0.42;
-	}
+	const at = along(z, finale ? 0 : side * 11);
+	group.position.set(at.x, 0, at.z);
+	group.rotation.y = at.heading + (finale ? 0 : -side * 0.42);
 
 	// mile marker on the shoulder before the sign
 	const mmat = new THREE.MeshBasicMaterial({
@@ -258,8 +260,9 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 	marker.add(plate, post);
 	const mside = side === 0 ? 1 : side;
 	const mz = z + (finale ? FINALE_DWELL : DWELL) + 14;
-	marker.position.set(mside * 4.9, 0, mz);
-	marker.rotation.y = -mside * 0.25;
+	const mat = along(mz, mside * 4.9);
+	marker.position.set(mat.x, 0, mat.z);
+	marker.rotation.y = mat.heading - mside * 0.25;
 
 	return {
 		group,
@@ -287,6 +290,11 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 
 	const high = opts.quality === 'high';
 	const N = opts.tracks.length;
+	// the road straightens out for the sunrise; must be set before anything is placed
+	const END_Z = signZ(N - 1) - 160;
+	setEnding(END_Z);
+	const TUNNEL: [number, number] = [signZ(TUNNEL_AFTER) - 8, signZ(TUNNEL_AFTER + 1) + 32];
+	const OVERPASS_Z = signZ(OVERPASS_AFTER) - 45;
 
 	const renderer = new THREE.WebGLRenderer({
 		canvas,
@@ -328,8 +336,15 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	/* camera keyframes: parked, then dwell before each sign, then sunrise */
 	const stops: number[] = [START_Z];
 	signs.forEach((s, i) => stops.push(s.z + (i === N - 1 ? FINALE_DWELL : DWELL)));
-	stops.push(signs[N - 1].z - 160);
-	const END_Z = stops[stops.length - 1];
+	stops.push(END_Z);
+
+	const world = buildWorld(scene, {
+		startZ: START_Z,
+		endZ: END_Z,
+		tunnel: TUNNEL,
+		overpassZ: OVERPASS_Z,
+		high
+	});
 
 	/* road: one big reflective plane, shaded procedurally */
 	const roadLen = START_Z + 200 - (END_Z - 900);
@@ -338,13 +353,16 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		textureWidth: 512,
 		textureHeight: 512,
 		clipBias: 0.003,
-		shader: roadShader,
+		shader: makeRoadShader(curveGLSL()),
 		multisample: 0
 	});
 	road.rotation.x = -Math.PI / 2;
 	road.position.z = (START_Z + 200 + (END_Z - 900)) / 2;
 	const roadU = (road.material as THREE.ShaderMaterial).uniforms;
 	roadU.uCam.value = new THREE.Vector3();
+	roadU.uCamF.value = new THREE.Vector3(0, 0, -1);
+	roadU.uTunnel.value = new THREE.Vector2(TUNNEL[0], TUNNEL[1]);
+	roadU.uTunnelSpacing.value = TUNNEL_SPACING;
 	roadU.uFogColor.value = new THREE.Color();
 	roadU.uLampStart.value = LAMP_START;
 	roadU.uLampSpacing.value = LAMP_SPACING;
@@ -371,20 +389,31 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		toneMapped: false
 	});
 	const m4 = new THREE.Matrix4();
+	const q = new THREE.Quaternion();
+	const UP = new THREE.Vector3(0, 1, 0);
+	const ONE = new THREE.Vector3(1, 1, 1);
+	const at = (z: number, lat: number, y: number) => {
+		const a = along(z, lat);
+		q.setFromAxisAngle(UP, a.heading);
+		return m4.compose(new THREE.Vector3(a.x, y, a.z), q, ONE);
+	};
+	let placed = 0;
 	for (let j = 0; j < lampCount; j++) {
 		const side = j % 2 === 0 ? 1 : -1;
 		const z = LAMP_START - j * LAMP_SPACING;
-		m4.makeTranslation(side * 6.4, 0, z);
-		poles.setMatrixAt(j, m4);
-		m4.makeTranslation(side * 5.2, 7.9, z);
-		arms.setMatrixAt(j, m4);
-		m4.makeTranslation(side * 4.0, 7.8, z);
-		heads.setMatrixAt(j, m4);
+		// the tunnel has its own lights
+		if (z < TUNNEL[0] + 8 && z > TUNNEL[1] - 8) continue;
+		poles.setMatrixAt(placed, at(z, side * 6.4, 0));
+		arms.setMatrixAt(placed, at(z, side * 5.2, 7.9));
+		heads.setMatrixAt(placed, at(z, side * 4.0, 7.8));
+		placed++;
 		const halo = new THREE.Sprite(haloMat);
-		halo.position.set(side * 4.0, 7.5, z);
+		const h = along(z, side * 4.0);
+		halo.position.set(h.x, 7.5, h.z);
 		halo.scale.setScalar(5);
 		scene.add(halo);
 	}
+	poles.count = arms.count = heads.count = placed;
 	scene.add(poles, arms, heads);
 
 	/* the bar we're leaving */
@@ -462,9 +491,8 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.1, 4.4), DARK);
 		body.position.set(0, 0.75, -2.3);
 		g.add(body);
-		g.position.set(-LANE_X, 0, START_Z - 200 - i * 170);
 		scene.add(g);
-		return { g, speed: 30 + i * 6 };
+		return { g, z: START_Z - 200 - i * 170, speed: 30 + i * 6 };
 	});
 
 	/* post */
@@ -512,6 +540,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	let last = performance.now();
 	let running = true;
 	const clock0 = performance.now();
+	const camF = new THREE.Vector3(0, 0, -1);
 
 	function power(s: { onAt: number | null; seed: number }, t: number) {
 		if (s.onAt === null) return 0;
@@ -549,8 +578,9 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		const z = lerp(stops[k], stops[k + 1], fe);
 
 		const intro = k === 0 ? f : 1;
-		let x = k === 0 ? lerp(3.8, LANE_X, smoothstep(0.12, 0.6, f)) : LANE_X;
-		let yaw = k === 0 ? lerp(-0.5, 0, smoothstep(0.04, 0.55, f)) : 0;
+		let lat = k === 0 ? lerp(3.8, LANE_X, smoothstep(0.12, 0.6, f)) : LANE_X;
+		// look a little into the bend, like a driver does
+		let yaw = frameAt(z - 12).heading + (k === 0 ? lerp(-0.5, 0, smoothstep(0.04, 0.55, f)) : 0);
 		let pitch = k === 0 ? lerp(0.08, 0, smoothstep(0.04, 0.55, f)) : 0;
 
 		// glance at the sign we're passing
@@ -569,14 +599,22 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		lastZ = z;
 		mph += (Math.min(120, Math.abs(v) * 2.237 * 1.1) - mph) * (1 - Math.exp(-dt * 2.5));
 
-		x += Math.sin(t * 0.35) * 0.05;
+		lat += Math.sin(t * 0.35) * 0.05;
 		const rumble = Math.min(1, mph / 60);
-		camera.position.set(x, EYE + Math.sin(t * 23) * 0.006 * rumble + Math.sin(t * 0.8) * 0.02, z);
+		const pos = along(z, lat);
+		camera.position.set(
+			pos.x,
+			EYE + Math.sin(t * 23) * 0.006 * rumble + Math.sin(t * 0.8) * 0.02,
+			pos.z
+		);
+		// lean with the bend, scaled by how fast we're taking it
+		const lean = turnRate(z - 6) * 3.2 * Math.min(1, mph / 45);
 		camera.rotation.set(
 			pitch - pointerS.y * 0.06,
 			yaw - pointerS.x * 0.1,
-			-pointerS.x * 0.01 + Math.sin(t * 0.5) * 0.004
+			lean - pointerS.x * 0.01 + Math.sin(t * 0.5) * 0.004
 		);
+		camera.getWorldDirection(camF);
 		sky.position.copy(camera.position);
 
 		// dawn + atmosphere
@@ -590,6 +628,14 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		roadU.uTime.value = t;
 		roadU.uDawn.value = dawn;
 		roadU.uCam.value.copy(camera.position);
+		roadU.uCamF.value.copy(camF);
+		world.update({
+			cam: camera.position,
+			camF,
+			fog: fogC,
+			density: lerp(0.0095, 0.0055, dawn),
+			dawn
+		});
 		roadU.uFogColor.value.copy(fogC);
 		roadU.uFogDensity.value = lerp(0.0095, 0.0055, dawn);
 		roadU.uLampPower.value = 1 - dawn * 0.85;
@@ -617,10 +663,11 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 
 		// traffic
 		for (const c of cars) {
-			c.g.position.z += c.speed * dt;
-			if (c.g.position.z > z + 10 || c.g.position.z < z - 520) {
-				c.g.position.z = z - 280 - Math.random() * 200;
-			}
+			c.z += c.speed * dt;
+			if (c.z > z + 10 || c.z < z - 520) c.z = z - 280 - Math.random() * 200;
+			const p = along(c.z, -LANE_X);
+			c.g.position.set(p.x, 0, p.z);
+			c.g.rotation.y = p.heading;
 		}
 
 		rain.uniforms.uRain.value = 1 - smoothstep(0.06, 0.5, u);
@@ -667,6 +714,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 				}
 			});
 			road.dispose();
+			world.dispose();
 			composer.dispose();
 			rt.dispose();
 			renderer.dispose();

@@ -101,3 +101,50 @@ export function mileMarkerTexture(rank: number) {
 	g.fillText(String(rank), 64, 190);
 	return canvasTexture(c);
 }
+
+/** Yellow curve chevron, pointing right. Flip the UVs for left turns. */
+export function chevronTexture() {
+	const c = document.createElement('canvas');
+	c.width = c.height = 128;
+	const g = c.getContext('2d')!;
+	g.fillStyle = '#f2c200';
+	g.fillRect(0, 0, 128, 128);
+	g.fillStyle = '#111';
+	g.beginPath();
+	g.moveTo(30, 14);
+	g.lineTo(62, 14);
+	g.lineTo(104, 64);
+	g.lineTo(62, 114);
+	g.lineTo(30, 114);
+	g.lineTo(72, 64);
+	g.closePath();
+	g.fill();
+	return canvasTexture(c);
+}
+
+/** Green guide sign, e.g. over a tunnel portal. */
+export function guideSignTexture(lines: string[]) {
+	const c = document.createElement('canvas');
+	c.width = 1024;
+	c.height = 256;
+	const g = c.getContext('2d')!;
+	g.fillStyle = '#0d6b3a';
+	g.beginPath();
+	g.roundRect(4, 4, 1016, 248, 18);
+	g.fill();
+	g.strokeStyle = '#f4f4ee';
+	g.lineWidth = 8;
+	g.beginPath();
+	g.roundRect(16, 16, 992, 224, 12);
+	g.stroke();
+	g.fillStyle = '#f4f4ee';
+	g.textAlign = 'center';
+	g.textBaseline = 'middle';
+	g.font = `400 ${lines.length > 1 ? 84 : 120}px "${FONTS.display}"`;
+	if (lines.length > 1) {
+		g.fillText(lines[0], 512, 92);
+		g.font = `700 44px "${FONTS.mono}"`;
+		g.fillText(lines[1], 512, 182);
+	} else g.fillText(lines[0], 512, 132);
+	return canvasTexture(c);
+}

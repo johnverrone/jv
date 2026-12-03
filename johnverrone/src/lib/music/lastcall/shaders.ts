@@ -12,7 +12,8 @@ float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++){ v += a*n
 
 /* ------------------------------------------------------------------ road */
 
-export const roadShader = {
+/** Built at runtime because the road curve is baked into the GLSL. */
+export const makeRoadShader = (curve: string) => ({
 	name: 'WetRoad',
 	uniforms: {
 		color: { value: null },
@@ -20,12 +21,15 @@ export const roadShader = {
 		textureMatrix: { value: null },
 		uTime: { value: 0 },
 		uCam: { value: [0, 0, 0] },
+		uCamF: { value: [0, 0, -1] },
 		uFogColor: { value: [0, 0, 0] },
 		uFogDensity: { value: 0.009 },
 		uDawn: { value: 0 },
 		uLampStart: { value: 0 },
 		uLampSpacing: { value: 36 },
-		uLampPower: { value: 1 }
+		uLampPower: { value: 1 },
+		uTunnel: { value: [0, 0] },
+		uTunnelSpacing: { value: 8 }
 	},
 	vertexShader: /* glsl */ `
 		uniform mat4 textureMatrix;
@@ -41,16 +45,22 @@ export const roadShader = {
 	fragmentShader: /* glsl */ `
 		uniform vec3 color;
 		uniform sampler2D tDiffuse;
-		uniform float uTime, uFogDensity, uDawn, uLampStart, uLampSpacing, uLampPower;
-		uniform vec3 uCam, uFogColor;
+		uniform float uTime, uFogDensity, uDawn, uLampStart, uLampSpacing, uLampPower, uTunnelSpacing;
+		uniform vec3 uCam, uCamF, uFogColor;
+		uniform vec2 uTunnel;
 		varying vec4 vRefl;
 		varying vec3 vWorld;
 		${NOISE}
+		${curve}
 		float band(float x, float c, float w){ return smoothstep(w, w*0.5, abs(x-c)); }
 
 		void main(){
-			vec2 p = vWorld.xz;
+			// road space: p.x = meters right of the centerline, p.y = depth
+			vec2 w = vWorld.xz;
+			float sl = roadX(w.y - 0.5) - roadX(w.y + 0.5);
+			vec2 p = vec2((w.x - roadX(w.y)) / sqrt(1.0 + sl*sl), w.y);
 			float ax = abs(p.x);
+			float inT = step(uTunnel.y, p.y) * step(p.y, uTunnel.x);
 			float grit = noise(p*14.0)*0.5 + noise(p*47.0)*0.5;
 
 			float road = 1.0 - smoothstep(4.3, 4.5, ax);
@@ -78,26 +88,33 @@ export const roadShader = {
 				vec2 d = p - vec2(side*4.0, uLampStart - j*uLampSpacing);
 				lamps += exp(-dot(d,d) / 34.0);
 			}
-			vec3 light = vec3(1.0, 0.52, 0.2) * lamps * 1.7 * uLampPower;
+			vec3 light = vec3(1.0, 0.52, 0.2) * lamps * 1.7 * uLampPower * (1.0 - inT);
 
-			// our headlights
-			float ahead = uCam.z - p.y;
+			// tunnel: a sodium lamp on the ceiling every few meters
+			float tdz = mod(p.y - uTunnel.x, uTunnelSpacing) - uTunnelSpacing*0.5;
+			float tl = exp(-tdz*tdz/9.0) * exp(-p.x*p.x/40.0) * 1.5 + 0.22;
+			light += vec3(1.0, 0.55, 0.22) * tl * inT;
+
+			// our headlights point where the car points, not where the road goes
+			vec2 dc = w - uCam.xz;
+			float ahead = dot(dc, uCamF.xz);
+			float side = dot(dc, vec2(-uCamF.z, uCamF.x));
 			float beam = 0.0;
 			for (int s = 0; s < 2; s++){
-				float hx = uCam.x + (s == 0 ? -0.75 : 0.75);
+				float hx = (s == 0 ? -0.75 : 0.75);
 				float spread = 0.5 + ahead*0.2;
-				beam += exp(-pow(p.x - hx, 2.0) / (2.0*spread*spread));
+				beam += exp(-pow(side - hx, 2.0) / (2.0*spread*spread));
 			}
 			beam *= smoothstep(1.0, 6.0, ahead) * exp(-ahead/30.0);
 			light += vec3(1.0, 0.92, 0.78) * beam * 1.6;
-			light += vec3(0.06, 0.07, 0.11) + uDawn * vec3(0.55, 0.38, 0.4);
+			light += (vec3(0.06, 0.07, 0.11) + uDawn * vec3(0.55, 0.38, 0.4)) * (1.0 - inT*0.7);
 
 			vec3 col = albedo * light;
 
 			// wet reflection: puddles are glassy, the rest is a streaky smear
 			float puddle = smoothstep(0.5, 0.72, fbm(p*vec2(0.28, 0.18) + 4.0));
-			float wet = (road*mix(0.45, 1.0, puddle) + shoulder*0.15) * (1.0 - paint*0.6);
-			vec2 wob = (vec2(noise(p*vec2(1.2, 0.5) + uTime*0.05), noise(p*vec2(1.2, 0.5) + 19.0)) - 0.5) * mix(0.03, 0.003, puddle);
+			float wet = (road*mix(0.45, 1.0, puddle) + shoulder*0.15) * (1.0 - paint*0.6) * (1.0 - inT*0.3);
+			vec2 wob = (vec2(noise(p*vec2(1.2, 0.5) + uTime*0.05), noise(p*vec2(1.2, 0.5) + 19.0)) - 0.5) * mix(0.018, 0.003, puddle);
 			// smear vertically like light on wet asphalt; per-pixel jitter hides the taps
 			vec3 refl = vec3(0.0);
 			float streak = mix(0.035, 0.008, puddle);
@@ -119,7 +136,7 @@ export const roadShader = {
 			gl_FragColor = vec4(col, 1.0);
 		}
 	`
-};
+});
 
 /* ------------------------------------------------------------------- sky */
 
@@ -309,6 +326,114 @@ export const gradeShader = {
 			col += (hash(floor(uv*uRes) + fract(uTime*7.0)*91.0) - 0.5) * uGrain;
 			col *= 0.975 + 0.025*sin(uv.y*uRes.y*1.6);
 			gl_FragColor = vec4(col, 1.0);
+		}
+	`
+};
+
+/* ----------------------------------------------------------- tunnel walls */
+
+export const tunnelShader = {
+	uniforms: {
+		uCam: { value: [0, 0, 0] },
+		uFogColor: { value: [0, 0, 0] },
+		uFogDensity: { value: 0.009 },
+		uZ0: { value: 0 },
+		uSpacing: { value: 8 }
+	},
+	vertexShader: /* glsl */ `
+		attribute vec2 aRoad;
+		varying vec2 vRoad;
+		varying vec3 vWorld;
+		void main(){
+			vRoad = aRoad;
+			vec4 w = modelMatrix * vec4(position, 1.0);
+			vWorld = w.xyz;
+			gl_Position = projectionMatrix * viewMatrix * w;
+		}
+	`,
+	fragmentShader: /* glsl */ `
+		uniform vec3 uCam, uFogColor;
+		uniform float uFogDensity, uZ0, uSpacing;
+		varying vec2 vRoad;
+		varying vec3 vWorld;
+		void main(){
+			float z = vRoad.x;
+			float u = vRoad.y;
+			float h = vWorld.y;
+			float dz = mod(z - uZ0, uSpacing) - uSpacing*0.5;
+			float lamp = exp(-dz*dz / mix(10.0, 3.0, smoothstep(4.5, 6.6, h)));
+			float l = 0.05 + lamp * mix(0.25, 1.6, smoothstep(0.5, 6.6, h));
+
+			vec2 tile = vec2(u*70.0, z*3.2);
+			float grout = max(smoothstep(0.86, 1.0, fract(tile.x)), smoothstep(0.84, 1.0, fract(tile.y)));
+			float id = fract(sin(dot(floor(tile), vec2(12.9898, 78.233))) * 43758.5453);
+			// soot streaks run down from the ceiling, grime builds up near the road
+			float soot = fract(sin(floor(z*0.7)*91.7)*4375.5) * smoothstep(3.0, 6.6, h);
+			vec3 base = vec3(0.13, 0.125, 0.115) * (0.8 + 0.35*id) * (1.0 - grout*0.6) * (1.0 - soot*0.5);
+			float stripe = step(1.1, h) * step(h, 1.55);
+			base = mix(base, vec3(0.02, 0.14, 0.15), stripe);
+			base *= mix(0.25, 1.0, smoothstep(0.0, 2.8, h));
+			vec3 col = base * vec3(1.0, 0.56, 0.26) * l * 1.4;
+
+			float dist = length(vWorld - uCam);
+			col = mix(col, uFogColor, 1.0 - exp(-pow(uFogDensity*dist, 2.0)));
+			gl_FragColor = vec4(col, 1.0);
+		}
+	`
+};
+
+/* ------------------------- retroreflective stuff that lights up in headlights */
+
+export const retroShader = {
+	uniforms: {
+		uColor: { value: [1, 1, 1] },
+		uGain: { value: 3 },
+		uMap: { value: null },
+		uCam: { value: [0, 0, 0] },
+		uCamF: { value: [0, 0, -1] },
+		uFogColor: { value: [0, 0, 0] },
+		uFogDensity: { value: 0.009 }
+	},
+	vertexShader: /* glsl */ `
+		attribute float aFlip;
+		varying vec2 vUv;
+		varying vec3 vWorld;
+		void main(){
+			vUv = vec2(aFlip > 0.5 ? 1.0 - uv.x : uv.x, uv.y);
+			#ifdef USE_INSTANCING
+				vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+			#else
+				vec4 w = modelMatrix * vec4(position, 1.0);
+			#endif
+			vWorld = w.xyz;
+			gl_Position = projectionMatrix * viewMatrix * w;
+		}
+	`,
+	fragmentShader: /* glsl */ `
+		uniform vec3 uColor, uCam, uCamF, uFogColor;
+		uniform float uGain, uFogDensity;
+		#ifdef USE_RETRO_MAP
+			uniform sampler2D uMap;
+		#endif
+		varying vec2 vUv;
+		varying vec3 vWorld;
+		void main(){
+			vec3 d = vWorld - uCam;
+			float ahead = dot(d, uCamF);
+			float off = length(d - uCamF*ahead);
+			float spread = 1.5 + max(ahead, 0.0)*0.22;
+			float hit = smoothstep(1.0, 8.0, ahead) * exp(-ahead/60.0) * exp(-off*off/(2.0*spread*spread));
+			vec3 base = uColor;
+			float alpha = 1.0;
+			#ifdef USE_RETRO_MAP
+				vec4 tx = texture2D(uMap, vUv);
+				base *= tx.rgb;
+				alpha = tx.a;
+			#endif
+			vec3 col = base * (0.04 + hit*uGain);
+			float dist = length(d);
+			col = mix(col, uFogColor, 1.0 - exp(-pow(uFogDensity*dist, 2.0)));
+			gl_FragColor = vec4(col, alpha);
 		}
 	`
 };

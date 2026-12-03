@@ -25,6 +25,14 @@ The site is the 2am drive home from the afterparty. Route: `/music/2026`
 - `shaders.ts`: wet road (a Reflector with procedural asphalt, paint,
   lamp pools, headlights, smeared reflections), sky (night → dawn,
   ridgeline), windshield rain, grade.
+- `curve.ts`: the road centerline `cx(z)`, mirrored in GLSL. The road
+  bends left and right but stays flat, because the wet-road Reflector needs a
+  plane. Everything is placed with `along(z, lat)`. Straight out of the bar
+  and straight into the sunrise.
+- `world.ts`: hills, the Warped Tunnel (sodium-lit tile bore through a
+  mound), the overpass ("POP PUNK'S NOT DEAD"), delineators, chevrons on the
+  outside of bends, and guardrails. All retroreflective: they light up in
+  the headlights.
 - `glasses.ts`: neon tube outlines per `Glass` type.
 - `textures.ts`: canvas textures for neon text, mile markers, glow sprites.
 - Fallbacks: `prefers-reduced-motion`, no WebGL, or `?flat` render a static
