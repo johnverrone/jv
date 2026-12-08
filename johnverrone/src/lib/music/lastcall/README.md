@@ -64,7 +64,10 @@ unloads once you drive away.
   locally and as wrangler secrets in prod (see `.env.example`).
 - **Covers** only appear in the HTML readout, unmodified with 4px corners,
   next to the Spotify logo and a link back. The 3D billboards stay neon text.
-- **Car stereo** (`Stereo.svelte`) is Spotify's Embed iFrame API. It loads only
-  after the visitor turns it on, cues the sign you're passing while paused, and
-  offers "tune in" while something's playing. Nothing autoplays or syncs to the
-  drive.
+- **Car stereo** (`Stereo.svelte`) is Spotify's Embed iFrame API. Browsers need
+  one click before audio can play, so it's switched on by "turn the key" on the
+  intro or the STEREO pill. From then on it auto-tunes to the sign you're
+  passing (after ~0.7s of no scrolling) and autoplays. Logged-in Spotify users
+  hear full tracks, everyone else gets 30s previews. Starting the drive-in film
+  switches it off. Note: Spotify's developer policy bars syncing recordings to
+  visual media, and scroll-driven song changes sit close to that line.

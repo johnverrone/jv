@@ -44,6 +44,14 @@
 		driveIn: 0
 	});
 	let rolling = $state(false);
+	let stereoOn = $state(false);
+
+	/** Turn the key: the click switches the stereo on (browsers need one), then pulls up to the first sign. */
+	function startTheCar() {
+		stereoOn = true;
+		const max = document.documentElement.scrollHeight - window.innerHeight;
+		window.scrollTo({ top: max / SEGMENTS, behavior: 'smooth' });
+	}
 	let lastFocus = $state(-1);
 
 	const current = $derived(lastFocus >= 0 ? road[lastFocus] : null);
@@ -75,6 +83,10 @@
 	/** Pull out of the lot and the film stops. */
 	$effect(() => {
 		if (f.driveIn < 0.05) rolling = false;
+	});
+	// One sound source at a time: starting the drive-in film switches the stereo off.
+	$effect(() => {
+		if (rolling) stereoOn = false;
 	});
 
 	function webglOK() {
@@ -166,6 +178,7 @@
 				<span>{clock}<small>AM</small></span>
 				<span class="mph">{Math.round(f.mph).toString().padStart(2, '0')}<small>MPH</small></span>
 				<Stereo
+					bind:on={stereoOn}
 					uri={dialTrack ? trackUri(dialTrack) : null}
 					label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
 				/>
@@ -182,6 +195,11 @@
 			<h1>{data.tagline}</h1>
 			<p class="lede">{data.intro}</p>
 			<p class="signoff">{data.signoff}</p>
+			{#if dialTrack}
+				<button class="mono key" onclick={startTheCar} disabled={introOpacity < 0.5}>
+					<SpotifyIcon aria-hidden="true" /> turn the key · music on
+				</button>
+			{/if}
 			<p class="mono hint">scroll to drive <span>↓</span></p>
 		</section>
 
@@ -441,8 +459,33 @@
 		margin-top: 6px;
 	}
 
+	.key {
+		margin-top: 24px;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 10px 16px;
+		border: 1px solid rgb(30 215 96 / 0.6);
+		border-radius: 999px;
+		background: rgb(0 0 0 / 0.45);
+		color: #fff6ec;
+		font-size: 0.75rem;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		cursor: pointer;
+		pointer-events: auto;
+		box-shadow: 0 0 24px rgb(30 215 96 / 0.25);
+	}
+	.key :global(svg) {
+		width: 16px;
+		height: 16px;
+		color: #1ed760;
+	}
+	.key:hover {
+		background: rgb(30 215 96 / 0.15);
+	}
 	.hint {
-		margin-top: 28px;
+		margin-top: 20px;
 		color: var(--amber);
 	}
 	.hint span {
