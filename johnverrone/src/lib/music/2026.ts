@@ -50,6 +50,8 @@ export interface Billboard {
 }
 
 export interface DriveIn {
+	/** Marquee name for the show. */
+	title: string;
 	artist: string;
 	venue: string;
 	link: string;
@@ -181,5 +183,13 @@ export const music2026: MusicWeek2026 = {
 			drink: { name: 'Dirty Martini', glass: 'martini', color: NEON.lime }
 		}
 	],
-	albums: { blurb: 'Placeholder — billboards coming in the next pass.', items: [] }
+	albums: { blurb: 'Placeholder — billboards coming in the next pass.', items: [] },
+	performance: {
+		title: 'Bieberchella',
+		artist: 'Justin Bieber',
+		venue: 'Coachella 2026',
+		link: 'https://youtu.be/f_iCC1D0DT8',
+		youtubeId: 'f_iCC1D0DT8',
+		note: 'Placeholder note. None other than Bieberchella. Pull into the drive-in, kill the engine, and press play.'
+	}
 };

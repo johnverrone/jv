@@ -44,3 +44,12 @@ The site is the 2am drive home from the afterparty. Route: `/music/2026`
 - Albums as billboards, favorite performance on a drive-in screen, and the
   playlist embed in the car stereo.
 - OG image, a performance pass on a real phone, and audio (later).
+
+## The drive-in (live performance)
+
+`performance` in `2026.ts` becomes a roadside drive-in between signs 8 and 9
+(`layout.ts`). The road stretches an extra 90m there, the terrain clears a lot,
+and the camera adds a stop that turns toward the screen. The screen shows a
+procedural concert shader, so nothing from the real footage is in the scene.
+The HTML card plays the video in a click-to-load youtube-nocookie embed that
+unloads once you drive away.

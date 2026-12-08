@@ -2,14 +2,27 @@
 	import { onMount } from 'svelte';
 	import { music2026 as data } from '$lib/music/2026';
 	import type { Drive, DriveFrame } from '$lib/music/lastcall/scene';
+	import { hasDriveIn, segmentCount } from '$lib/music/lastcall/layout';
 
 	/** The road counts down: last rank first, #1 at the end. */
 	const road = [...data.tracks].sort((a, b) => b.rank - a.rank);
 	const N = road.length;
+	const show = data.performance;
+	const showOnRoad = hasDriveIn(N, show);
+	const SEGMENTS = segmentCount(N, show);
 
 	let canvas: HTMLCanvasElement | undefined = $state();
 	let mode = $state<'loading' | '3d' | 'flat'>('loading');
-	let f = $state<DriveFrame>({ progress: 0, focusIndex: -1, focus: 0, mph: 0, dawn: 0, intro: 0 });
+	let f = $state<DriveFrame>({
+		progress: 0,
+		focusIndex: -1,
+		focus: 0,
+		mph: 0,
+		dawn: 0,
+		intro: 0,
+		driveIn: 0
+	});
+	let rolling = $state(false);
 	let lastFocus = $state(-1);
 
 	const current = $derived(lastFocus >= 0 ? road[lastFocus] : null);
@@ -26,6 +39,12 @@
 		const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 		return t * t * (3 - 2 * t);
 	};
+
+	const driveInOpacity = $derived(smooth(0.1, 0.6, f.driveIn));
+	/** Pull out of the lot and the film stops. */
+	$effect(() => {
+		if (f.driveIn < 0.05) rolling = false;
+	});
 
 	function webglOK() {
 		try {
@@ -68,6 +87,7 @@
 			mode = '3d';
 			drive = await createDrive(canvas, {
 				tracks: road,
+				driveIn: show,
 				quality: lowPower ? 'low' : 'high',
 				onFrame: (frame) => {
 					f = frame;
@@ -107,7 +127,7 @@
 <div class="lastcall" class:flat={mode === 'flat'}>
 	{#if mode !== 'flat'}
 		<canvas bind:this={canvas} class="stage" aria-hidden="true"></canvas>
-		<div class="scroll-track" style:height={`${(N + 1) * 115 + 100}vh`}></div>
+		<div class="scroll-track" style:height={`${SEGMENTS * 115 + 100}vh`}></div>
 
 		<header class="topbar">
 			<a href="/" class="mono back">← johnverrone</a>
@@ -135,7 +155,7 @@
 				class="readout"
 				style:--accent={current.accent}
 				style:--glass={current.drink.color ?? current.accent}
-				style:opacity={smooth(0.15, 0.7, f.focus) * (1 - outroOpacity)}
+				style:opacity={smooth(0.15, 0.7, f.focus) * (1 - outroOpacity) * (1 - driveInOpacity)}
 				style:transform={`translateY(${(1 - smooth(0.15, 0.7, f.focus)) * 16}px)`}
 			>
 				<div class="mile mono">
@@ -150,6 +170,19 @@
 					</p>
 					<p class="mono pairing"><span>pairs with</span> {current.drink.name}</p>
 				</div>
+			</aside>
+		{/if}
+
+		{#if show && showOnRoad}
+			<aside
+				class="drivein"
+				aria-label="Live performance of the year"
+				style:opacity={driveInOpacity}
+				style:transform={`translateY(${(1 - driveInOpacity) * 18}px)`}
+				style:visibility={driveInOpacity < 0.01 ? 'hidden' : 'visible'}
+				style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
+			>
+				{@render showCard(show)}
 			</aside>
 		{/if}
 
@@ -189,8 +222,41 @@
 				</li>
 			{/each}
 		</ol>
+		{#if show && mode === 'flat'}
+			<div class="drivein flat-show">{@render showCard(show)}</div>
+		{/if}
 	</section>
 </div>
+
+{#snippet showCard(s: NonNullable<typeof show>)}
+	<p class="mono eyebrow"><span class="tonight">tonight only</span> live performance of the year</p>
+	<h2>{s.title}</h2>
+	<p class="mono meta">{s.artist} · {s.venue}</p>
+	{#if s.youtubeId}
+		<div class="screen">
+			{#if rolling}
+				<iframe
+					src={`https://www.youtube-nocookie.com/embed/${s.youtubeId}?autoplay=1&rel=0&playsinline=1`}
+					title={`${s.title}: ${s.artist} at ${s.venue}`}
+					allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+					allowfullscreen
+				></iframe>
+			{:else}
+				<button class="poster" onclick={() => (rolling = true)} aria-label={`Play ${s.title}`}>
+					<img
+						src={s.poster ?? `https://i.ytimg.com/vi/${s.youtubeId}/hqdefault.jpg`}
+						alt=""
+						loading="lazy"
+						onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+					/>
+					<span class="play" aria-hidden="true">▶</span>
+				</button>
+			{/if}
+		</div>
+	{/if}
+	<p class="note">{s.note}</p>
+	<a class="mono watch" href={s.link} target="_blank" rel="noreferrer">Watch on YouTube ↗</a>
+{/snippet}
 
 <style>
 	:global(html:has(.lastcall)),
@@ -483,5 +549,119 @@
 		line-height: 1.1;
 		color: var(--accent);
 		text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent);
+	}
+	/* drive-in */
+	.drivein {
+		position: fixed;
+		right: clamp(16px, 4vw, 56px);
+		bottom: clamp(16px, 4vh, 44px);
+		width: min(420px, calc(100vw - 32px));
+		padding: 18px 18px 16px;
+		background: rgb(10 6 14 / 0.72);
+		backdrop-filter: blur(10px);
+		border: 1px solid rgb(255 178 74 / 0.45);
+		border-radius: 12px;
+		box-shadow:
+			0 0 0 1px rgb(255 61 154 / 0.18),
+			0 0 40px rgb(255 61 154 / 0.18);
+		z-index: 3;
+		will-change: opacity, transform;
+	}
+	.drivein .eyebrow {
+		color: #ffb24a;
+		font-size: 0.7rem;
+	}
+	.tonight {
+		color: #3ff0ff;
+		text-shadow: 0 0 8px #3ff0ff;
+		margin-right: 6px;
+		text-transform: uppercase;
+	}
+	.drivein h2 {
+		font-family: var(--neon);
+		font-weight: 400;
+		font-size: clamp(2.4rem, 6vw, 3.2rem);
+		line-height: 1.05;
+		margin: 2px 0 0;
+		color: #ff3d9a;
+		text-shadow:
+			0 0 8px #ff3d9a,
+			0 0 28px rgb(255 61 154 / 0.6);
+	}
+	.drivein .meta {
+		color: var(--ink-dim);
+		font-size: 0.75rem;
+		margin-bottom: 12px;
+	}
+	.screen {
+		position: relative;
+		aspect-ratio: 16 / 9;
+		border-radius: 6px;
+		overflow: hidden;
+		background: #000;
+	}
+	.screen iframe,
+	.poster,
+	.poster img {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		border: 0;
+	}
+	.poster {
+		padding: 0;
+		background: radial-gradient(circle at 50% 40%, #6b2a8f, #12061c 70%);
+		cursor: pointer;
+	}
+	.poster img {
+		object-fit: cover;
+		filter: saturate(0.85) brightness(0.8);
+		transition: filter 0.2s;
+	}
+	.poster:hover img,
+	.poster:focus-visible img {
+		filter: none;
+	}
+	.play {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		translate: -50% -50%;
+		display: grid;
+		place-items: center;
+		width: 64px;
+		height: 64px;
+		padding-left: 4px;
+		border-radius: 50%;
+		background: rgb(255 61 154 / 0.85);
+		color: #fff;
+		font-size: 1.4rem;
+		box-shadow: 0 0 30px rgb(255 61 154 / 0.7);
+	}
+	.drivein .note {
+		font-family: 'Fira Sans', sans-serif;
+		color: var(--ink);
+		font-size: 0.95rem;
+		line-height: 1.45;
+		margin: 12px 0 8px;
+	}
+	.watch {
+		color: #3ff0ff;
+		font-size: 0.75rem;
+	}
+	.flat-show {
+		position: static;
+		width: auto;
+		margin-top: 56px;
+		backdrop-filter: none;
+	}
+	@media (max-width: 640px) {
+		.drivein:not(.flat-show) {
+			left: 16px;
+			right: 16px;
+			bottom: 16px;
+			width: auto;
+		}
 	}
 </style>

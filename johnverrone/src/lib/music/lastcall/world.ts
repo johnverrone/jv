@@ -16,6 +16,8 @@ export interface WorldOptions {
 	tunnel: [number, number];
 	overpassZ: number;
 	high: boolean;
+	/** Flat spots in the hills (the drive-in lot). */
+	clearings?: { x: number; z: number; r: number }[];
 }
 
 export interface WorldFrame {
@@ -134,6 +136,9 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 			// the hill the tunnel goes through, with flanks hugging the portals
 			const near = ss(t0 + 90, t0 + 6, z) * ss(t1 - 90, t1 - 6, z);
 			h += near * ss(15, 30, d) * (16 + 10 * vnoise(x * 0.05, z * 0.05));
+			for (const c of opts.clearings ?? []) {
+				h *= ss(c.r, c.r * 1.6, Math.hypot(x - c.x, z - c.z));
+			}
 			pos.setY(i, h > 0.05 ? h : -0.5);
 			const v = 0.012 + 0.028 * Math.min(1, h / 45) + 0.006 * vnoise(x * 0.3, z * 0.3);
 			colors.set([v * 0.85, v * 0.9, v * 1.2], i * 3);

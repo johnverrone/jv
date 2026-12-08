@@ -5,12 +5,15 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import type { Track } from '../2026';
-import { GLASSES, type Stroke } from './glasses';
+import type { DriveIn, Track } from '../2026';
+import { buildDriveIn } from './drivein';
+import { DRIVEIN_AFTER, hasDriveIn } from './layout';
+import { GLASSES } from './glasses';
+import { neonMat, neonStrokes, neonText, type NeonPart } from './neon';
 import { makeRoadShader, skyShader, rainShader, gradeShader } from './shaders';
 import { START_Z, along, curveGLSL, frameAt, setEnding, turnRate } from './curve';
 import { TUNNEL_SPACING, buildWorld } from './world';
-import { FONTS, glowTexture, mileMarkerTexture, textTexture } from './textures';
+import { FONTS, glowTexture, mileMarkerTexture } from './textures';
 
 export interface DriveFrame {
 	/** Scroll progress 0..1 after smoothing. */
@@ -23,11 +26,15 @@ export interface DriveFrame {
 	dawn: number;
 	/** 0..1 through the intro segment (parked → first sign). */
 	intro: number;
+	/** 0..1, how centered we are on the drive-in stop. */
+	driveIn: number;
 }
 
 export interface DriveOptions {
 	/** Tracks in the order they appear on the road (countdown: last rank first). */
 	tracks: Track[];
+	/** Favorite live performance, shown at a drive-in partway through. */
+	driveIn?: DriveIn;
 	quality: 'high' | 'low';
 	onFrame: (f: DriveFrame) => void;
 }
@@ -48,7 +55,8 @@ const SPACING = 100;
 /** The tunnel sits between these two signs, the overpass after another. */
 const TUNNEL_AFTER = 5;
 const OVERPASS_AFTER = 2;
-const signZ = (i: number) => FIRST_SIGN_Z - i * SPACING;
+const DRIVEIN_GAP = 90;
+const signZ = (i: number) => FIRST_SIGN_Z - i * SPACING - (i > DRIVEIN_AFTER ? DRIVEIN_GAP : 0);
 const DWELL = 21;
 const FINALE_DWELL = 38;
 const LAMP_SPACING = 36;
@@ -66,73 +74,6 @@ const rand = (n: number) => {
 	const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
 	return s - Math.floor(s);
 };
-
-/* -------------------------------------------------------------- neon */
-
-interface NeonPart {
-	mat: THREE.MeshBasicMaterial | THREE.SpriteMaterial;
-	base: THREE.Color;
-	gain: number;
-	/** Parts that misbehave like a dying tube. */
-	glitch?: boolean;
-}
-
-function neonMat(color: THREE.ColorRepresentation, map?: THREE.Texture) {
-	return new THREE.MeshBasicMaterial({
-		color,
-		map: map ?? null,
-		toneMapped: false,
-		fog: false,
-		transparent: !!map,
-		blending: map ? THREE.AdditiveBlending : THREE.NormalBlending,
-		depthWrite: !map
-	});
-}
-
-function strokeGeometry(s: Stroke, radius: number) {
-	const v = s.pts.map(([x, y]) => new THREE.Vector3(x, y, 0));
-	let curve: THREE.Curve<THREE.Vector3>;
-	if (s.smooth) {
-		curve = new THREE.CatmullRomCurve3(v, !!s.closed, 'centripetal');
-	} else {
-		const path = new THREE.CurvePath<THREE.Vector3>();
-		const pts = s.closed ? [...v, v[0]] : v;
-		for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
-		curve = path;
-	}
-	const segs = Math.max(8, Math.round(curve.getLength() * 22));
-	return new THREE.TubeGeometry(curve, segs, radius, 6, !!s.closed && !!s.smooth);
-}
-
-function neonStrokes(strokes: Stroke[], mat: THREE.Material, radius = 0.05) {
-	const g = new THREE.Group();
-	for (const s of strokes) g.add(new THREE.Mesh(strokeGeometry(s, radius), mat));
-	return g;
-}
-
-function neonText(
-	text: string,
-	color: THREE.ColorRepresentation,
-	opts: {
-		font: string;
-		size: number;
-		maxWidth?: number;
-		scale: number;
-		maxW: number;
-		tracking?: number;
-	}
-) {
-	const t = textTexture(text, opts);
-	const mat = neonMat(color, t.texture);
-	let h = t.texture.image.height * opts.scale;
-	let w = h * t.aspect;
-	if (w > opts.maxW) {
-		h *= opts.maxW / w;
-		w = opts.maxW;
-	}
-	const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-	return { mesh, mat, w, h };
-}
 
 /* -------------------------------------------------------------- signs */
 
@@ -334,16 +275,37 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	}
 
 	/* camera keyframes: parked, then dwell before each sign, then sunrise */
-	const stops: number[] = [START_Z];
-	signs.forEach((s, i) => stops.push(s.z + (i === N - 1 ? FINALE_DWELL : DWELL)));
-	stops.push(END_Z);
+	const driveIn =
+		opts.driveIn && hasDriveIn(N, opts.driveIn)
+			? buildDriveIn(
+					scene,
+					opts.driveIn,
+					(signZ(DRIVEIN_AFTER) + signZ(DRIVEIN_AFTER + 1)) / 2,
+					DARK
+				)
+			: null;
+
+	interface Stop {
+		z: number;
+		sign?: number;
+		driveIn?: boolean;
+	}
+	const stops: Stop[] = [{ z: START_Z }];
+	signs.forEach((s, i) => {
+		stops.push({ z: s.z + (i === N - 1 ? FINALE_DWELL : DWELL), sign: i });
+		if (driveIn && i === DRIVEIN_AFTER) stops.push({ z: driveIn.dwellZ, driveIn: true });
+	});
+	stops.push({ z: END_Z });
+	const SEGMENTS = stops.length - 1;
+	const FINALE_STOP = SEGMENTS - 1;
 
 	const world = buildWorld(scene, {
 		startZ: START_Z,
 		endZ: END_Z,
 		tunnel: TUNNEL,
 		overpassZ: OVERPASS_Z,
-		high
+		high,
+		clearings: driveIn ? [driveIn.clearing] : []
 	});
 
 	/* road: one big reflective plane, shaded procedurally */
@@ -571,11 +533,11 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		progress += (target - progress) * (1 - Math.exp(-dt * 3.2));
 		pointerS.lerp(pointer, 1 - Math.exp(-dt * 3));
 
-		const u = progress * (N + 1);
-		const k = Math.min(Math.floor(u), N);
+		const u = progress * SEGMENTS;
+		const k = Math.min(Math.floor(u), SEGMENTS - 1);
 		const f = Math.min(1, u - k);
 		const fe = f - (Math.sin(2 * Math.PI * f) / (2 * Math.PI)) * 0.85;
-		const z = lerp(stops[k], stops[k + 1], fe);
+		const z = lerp(stops[k].z, stops[k + 1].z, fe);
 
 		const intro = k === 0 ? f : 1;
 		let lat = k === 0 ? lerp(3.8, LANE_X, smoothstep(0.12, 0.6, f)) : LANE_X;
@@ -583,16 +545,28 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		let yaw = frameAt(z - 12).heading + (k === 0 ? lerp(-0.5, 0, smoothstep(0.04, 0.55, f)) : 0);
 		let pitch = k === 0 ? lerp(0.08, 0, smoothstep(0.04, 0.55, f)) : 0;
 
-		// glance at the sign we're passing
+		// glance at whatever we've stopped for
 		const m = Math.round(u);
+		const stop = stops[m];
+		const near = smoothstep(0.5, 0.12, Math.abs(u - m));
 		let focusIndex = -1;
 		let focus = 0;
-		if (m >= 1 && m <= N) {
-			focus = smoothstep(0.5, 0.12, Math.abs(u - m));
-			focusIndex = m - 1;
+		let driveInFocus = 0;
+		if (stop?.sign !== undefined) {
+			focus = near;
+			focusIndex = stop.sign;
 			const s = signs[focusIndex];
 			if (s.side === 0) pitch += 0.1 * focus;
 			else yaw += -s.side * (camera.aspect < 0.8 ? 0.42 : 0.2) * focus;
+		} else if (stop?.driveIn && driveIn) {
+			driveInFocus = near;
+			const here = along(z, lat);
+			const look = Math.atan2(-(driveIn.screen.x - here.x), -(driveIn.screen.z - here.z));
+			let dy = look - yaw;
+			dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+			// on phones, face the screen fully; on desktop leave the road in frame
+			yaw += dy * (camera.aspect < 0.8 ? 0.95 : 0.72) * near;
+			pitch += 0.07 * near;
 		}
 
 		const v = dt > 0 ? (lastZ - z) / dt : 0;
@@ -618,7 +592,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		sky.position.copy(camera.position);
 
 		// dawn + atmosphere
-		const dawn = smoothstep(N - 0.25, N + 0.95, u);
+		const dawn = smoothstep(FINALE_STOP - 0.25, FINALE_STOP + 0.95, u);
 		const fogC = NIGHT_FOG.clone().lerp(DAWN_FOG, dawn);
 		(scene.fog as THREE.FogExp2).color.copy(fogC);
 		(scene.fog as THREE.FogExp2).density = lerp(0.0095, 0.0055, dawn);
@@ -659,6 +633,16 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			const hit = d > 2 ? Math.exp(-Math.pow((d - 18) / 16, 2)) : 0;
 			s.marker.mat.color.setScalar(0.12 + hit * 1.6);
 		}
+		if (driveIn) {
+			driveIn.update(t, dawn);
+			applyNeon(
+				driveIn.parts,
+				1,
+				Math.exp(-Math.pow(Math.abs(z - driveIn.dwellZ) * 0.006, 2)),
+				t,
+				77
+			);
+		}
 		applyNeon(barParts, 1, Math.exp(-Math.pow(Math.max(0, 18 - z) * 0.01, 2)), t, 99);
 
 		// traffic
@@ -676,7 +660,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 
 		composer.render(dt);
 
-		opts.onFrame({ progress, focusIndex, focus, mph, dawn, intro });
+		opts.onFrame({ progress, focusIndex, focus, mph, dawn, intro, driveIn: driveInFocus });
 	}
 
 	function onVisibility() {
