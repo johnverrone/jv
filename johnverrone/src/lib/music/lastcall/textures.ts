@@ -56,9 +56,14 @@ export function textTexture(
 	const g = c.getContext('2d')!;
 	const font = `${opts.weight ?? '400'} ${opts.size}px "${opts.font}"`;
 	g.font = font;
+	// measure with the same letter spacing we draw with, or tracked lines get clipped
+	if (opts.tracking) g.letterSpacing = `${opts.tracking}px`;
 	const lines = opts.maxWidth ? wrap(g, text, opts.maxWidth) : [text];
 	const lineH = opts.size * 1.05;
-	const width = Math.max(...lines.map((l) => g.measureText(l).width)) + pad * 2;
+	// browsers without canvas letterSpacing ignore it on both sides; the extra slack is harmless
+	const width =
+		Math.max(...lines.map((l) => g.measureText(l).width + (opts.tracking ?? 0) * l.length)) +
+		pad * 2;
 	c.width = Math.ceil(width);
 	c.height = Math.ceil(lineH * lines.length + pad * 2);
 	g.font = font;

@@ -54,6 +54,8 @@ export function neonText(
 		maxWidth?: number;
 		scale: number;
 		maxW: number;
+		/** Cap the height too (wrapped titles). */
+		maxH?: number;
 		tracking?: number;
 	}
 ) {
@@ -64,6 +66,10 @@ export function neonText(
 	if (w > opts.maxW) {
 		h *= opts.maxW / w;
 		w = opts.maxW;
+	}
+	if (opts.maxH && h > opts.maxH) {
+		w *= opts.maxH / h;
+		h = opts.maxH;
 	}
 	const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
 	return { mesh, mat, w, h };

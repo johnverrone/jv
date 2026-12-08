@@ -62,15 +62,21 @@ unloads once you drive away.
   an hour. If the fetch fails, the page falls back to the placeholder text.
 - **Secrets**: `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` live in `.env`
   locally and as wrangler secrets in prod (see `.env.example`).
-- **Covers** only appear in the HTML readout, unmodified with 4px corners,
-  next to the Spotify logo and a link back. The 3D billboards stay neon text.
-- **Car stereo** (`Stereo.svelte`) is Spotify's Embed iFrame API. Browsers need
-  one click before audio can play, so it's switched on by "turn the key" on the
-  intro or the STEREO pill. From then on it auto-tunes to the sign you're
-  passing (after ~0.7s of no scrolling) and autoplays. Logged-in Spotify users
-  hear full tracks, everyone else gets 30s previews. Starting the drive-in film
-  switches it off. Note: Spotify's developer policy bars syncing recordings to
-  visual media, and scroll-driven song changes sit close to that line.
+- **Billboards carry the info**: mile plate, title, artists and "pairs with"
+  are all on the board. The camera turns toward the board and zooms a little
+  at each stop so it reads on a phone. Album art is *not* on the boards:
+  Spotify's artwork rules forbid distortion and filters, and the 3D scene adds
+  both (perspective, rain, bloom, grade). The cover shows in the docked Spotify
+  player instead.
+- **Car stereo** (`Stereo.svelte`): Spotify's embed, docked bottom-left (full
+  width on phones), loaded with the page. It's the only overlay while you
+  drive. It always cues the sign you're passing. Once you're listening (tapped
+  play in the player or "turn the key"), it changes songs as you drive and
+  plays them. Pausing mid-song stops the auto-play, and a song ending doesn't.
+  Phones (iOS especially) may block play() from outside the embed. When a
+  song doesn't start within 2.5s, a "tap ▶" hint appears. The drive-in film
+  pauses it. Note: Spotify's developer policy bars syncing recordings to visual
+  media, and scroll-driven song changes sit close to that line.
 
 ## Ambience pass (Florida night)
 

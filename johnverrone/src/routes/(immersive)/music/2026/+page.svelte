@@ -44,18 +44,18 @@
 		driveIn: 0
 	});
 	let rolling = $state(false);
-	let stereoOn = $state(false);
+	let stereo: ReturnType<typeof Stereo> | undefined = $state();
+	let playing = $state(false);
 
-	/** Turn the key: the click switches the stereo on (browsers need one), then pulls up to the first sign. */
+	/** Turn the key: the click starts the stereo (browsers need one), then pulls up to the first sign. */
 	function startTheCar() {
-		stereoOn = true;
+		stereo?.start();
 		const max = document.documentElement.scrollHeight - window.innerHeight;
 		window.scrollTo({ top: max / SEGMENTS, behavior: 'smooth' });
 	}
 	let lastFocus = $state(-1);
 
 	const current = $derived(lastFocus >= 0 ? road[lastFocus] : null);
-	const currentMeta = $derived(current ? metaFor(current) : undefined);
 	/** The stereo follows the sign you last passed (or the first one with a Spotify link). */
 	// The embed only needs the ID, so the stereo works even if the metadata fetch didn't.
 	const trackUri = (t: Track) => {
@@ -83,10 +83,6 @@
 	/** Pull out of the lot and the film stops. */
 	$effect(() => {
 		if (f.driveIn < 0.05) rolling = false;
-	});
-	// One sound source at a time: starting the drive-in film switches the stereo off.
-	$effect(() => {
-		if (rolling) stereoOn = false;
 	});
 
 	function webglOK() {
@@ -177,13 +173,18 @@
 			<div class="mono dash">
 				<span>{clock}<small>AM</small></span>
 				<span class="mph">{Math.round(f.mph).toString().padStart(2, '0')}<small>MPH</small></span>
-				<Stereo
-					bind:on={stereoOn}
-					uri={dialTrack ? trackUri(dialTrack) : null}
-					label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
-				/>
 			</div>
 		</header>
+
+		<!-- the only overlay while driving: everything else is on the billboards -->
+		<Stereo
+			bind:this={stereo}
+			bind:playing
+			uri={dialTrack ? trackUri(dialTrack) : null}
+			label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
+			hold={rolling}
+			visible={introOpacity < 0.5 && outroOpacity < 0.95}
+		/>
 
 		<section
 			class="intro"
@@ -202,49 +203,6 @@
 			{/if}
 			<p class="mono hint">scroll to drive <span>↓</span></p>
 		</section>
-
-		{#if current}
-			<aside
-				class="readout"
-				style:--accent={current.accent}
-				style:--glass={current.drink.color ?? current.accent}
-				style:opacity={smooth(0.15, 0.7, f.focus) * (1 - outroOpacity) * (1 - driveInOpacity)}
-				style:transform={`translateY(${(1 - smooth(0.15, 0.7, f.focus)) * 16}px)`}
-			>
-				<div class="mile mono">
-					<span>MILE</span>
-					<strong>{current.rank}</strong>
-				</div>
-				<div class="now">
-					<p class="mono label">now passing</p>
-					<h2>{current.title}</h2>
-					<p class="artists">
-						{current.artists.join(', ')}{current.album ? ` · ${current.album}` : ''}
-					</p>
-					<p class="mono pairing"><span>pairs with</span> {current.drink.name}</p>
-				</div>
-				{#if currentMeta}
-					<a
-						class="spot"
-						href={currentMeta.url}
-						target="_blank"
-						rel="noreferrer"
-						style:pointer-events={f.focus > 0.5 ? 'auto' : 'none'}
-						aria-label={`${current.title} on Spotify`}
-					>
-						{#if currentMeta.cover}
-							<img
-								src={currentMeta.cover.url}
-								width={currentMeta.cover.width}
-								height={currentMeta.cover.height}
-								alt={`${currentMeta.album.name} cover`}
-							/>
-						{/if}
-						<span class="mono"><SpotifyIcon aria-hidden="true" /> Play on Spotify</span>
-					</a>
-				{/if}
-			</aside>
-		{/if}
 
 		{#if show && showOnRoad}
 			<aside
@@ -498,60 +456,6 @@
 		}
 	}
 
-	/* dashboard readout */
-	.readout {
-		position: fixed;
-		left: clamp(16px, 4vw, 56px);
-		right: clamp(16px, 4vw, 56px);
-		bottom: clamp(16px, 4vh, 44px);
-		display: flex;
-		gap: 22px;
-		align-items: flex-end;
-		z-index: 2;
-		pointer-events: none;
-		will-change: opacity, transform;
-	}
-
-	.mile {
-		display: grid;
-		place-items: center;
-		width: 74px;
-		padding: 10px 0 8px;
-		background: #0d6b3a;
-		border: 3px solid #f4f4ee;
-		border-radius: 8px;
-		color: #f4f4ee;
-		box-shadow: 0 0 0 3px #0d6b3a;
-		flex-shrink: 0;
-	}
-	.mile span {
-		font-size: 0.6rem;
-	}
-	.mile strong {
-		font-family: var(--display);
-		font-weight: 400;
-		font-size: 2.6rem;
-		line-height: 1;
-		letter-spacing: 0;
-	}
-
-	.now {
-		min-width: 0;
-	}
-	.label {
-		color: var(--ink-dim);
-	}
-	.now h2 {
-		font-family: var(--display);
-		font-weight: 400;
-		text-transform: uppercase;
-		font-size: clamp(2rem, 5.5vw, 4.2rem);
-		line-height: 0.95;
-		margin: 4px 0 6px;
-		color: var(--ink);
-		text-shadow: 0 0 24px color-mix(in srgb, var(--accent) 70%, transparent);
-		overflow-wrap: anywhere;
-	}
 	.artists {
 		font-family: 'Fira Sans', sans-serif;
 		color: var(--ink);
@@ -571,7 +475,8 @@
 	/* outro */
 	.outro {
 		position: fixed;
-		inset: auto 0 clamp(40px, 12vh, 120px) 0;
+		/* sits above the docked stereo */
+		inset: auto 0 calc(152px + clamp(16px, 4vh, 40px) + 32px) 0;
 		text-align: center;
 		z-index: 2;
 		padding: 0 16px;
@@ -767,31 +672,20 @@
 		margin-top: 56px;
 		backdrop-filter: none;
 	}
+	@media (max-width: 960px) {
+		/* stack above the docked stereo */
+		.drivein:not(.flat-show) {
+			bottom: calc(152px + 32px);
+		}
+	}
 	@media (max-width: 640px) {
 		.drivein:not(.flat-show) {
-			left: 16px;
-			right: 16px;
-			bottom: 16px;
+			left: 12px;
+			right: 12px;
+			bottom: calc(152px + 24px);
 			width: auto;
 		}
 	}
-	/* Spotify: covers shown as-is with rounded corners, always linking back */
-	.spot {
-		margin-left: auto;
-		display: grid;
-		justify-items: end;
-		gap: 8px;
-		flex-shrink: 0;
-		color: var(--ink);
-		text-decoration: none;
-	}
-	.spot img {
-		width: 96px;
-		height: 96px;
-		border-radius: 4px;
-		box-shadow: 0 8px 30px rgb(0 0 0 / 0.6);
-	}
-	.spot span,
 	.listen {
 		display: inline-flex;
 		align-items: center;
@@ -800,7 +694,6 @@
 		color: var(--ink);
 		text-decoration: none;
 	}
-	.spot :global(svg),
 	.listen :global(svg),
 	.btn :global(svg) {
 		width: 1.1em;
@@ -813,19 +706,5 @@
 	}
 	.tracklist .cover {
 		border-radius: 4px;
-	}
-	@media (max-width: 640px) {
-		.spot img {
-			width: 64px;
-			height: 64px;
-		}
-		/* keep the logo for attribution, drop the words */
-		.spot span {
-			font-size: 0;
-		}
-		.spot span :global(svg) {
-			width: 16px;
-			height: 16px;
-		}
 	}
 </style>

@@ -88,6 +88,8 @@ interface Sign {
 	boardBase: THREE.Color;
 	marker: { mat: THREE.MeshBasicMaterial; z: number };
 	markerObj: THREE.Group;
+	/** World-space center of the board, for the camera to frame. */
+	center: THREE.Vector3;
 	onAt: number | null;
 	power: number;
 	seed: number;
@@ -222,8 +224,8 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 	const accent = new THREE.Color(track.accent);
 	const glassColor = new THREE.Color(track.drink.color ?? track.accent);
 
-	const W = finale ? 13 : 10;
-	const H = finale ? 5.2 : 4.6;
+	const W = finale ? 14 : 12;
+	const H = finale ? 5.6 : 5;
 	const lift = finale ? 6.2 : 2.9;
 	const boardY = lift + H / 2;
 
@@ -270,37 +272,77 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 	group.add(frame);
 	parts.push({ mat: frameMat, base: accent.clone(), gain: 0.9 });
 
+	/*
+	 * Layout, left → right: green mile plate · title / artist / pairing · the drink's glass.
+	 * Everything you'd read is on the board. The HTML only carries the Spotify player.
+	 */
+	const PAD = 0.45;
+	const plateW = finale ? 1.75 : 1.6;
+	const plateH = plateW * 1.9;
+	const glassW = 2.0;
+	const textL = -W / 2 + PAD + plateW + 0.45;
+	const textR = W / 2 - PAD - glassW - 0.25;
+	const textW = textR - textL;
+	const textX = (textL + textR) / 2;
+
+	// mile plate (lit by the panel wash, fades with the sign)
+	const plateMat = new THREE.MeshBasicMaterial({
+		map: mileMarkerTexture(track.rank),
+		color: new THREE.Color(0.9, 0.9, 0.9),
+		toneMapped: false
+	});
+	const milePlate = new THREE.Mesh(new THREE.PlaneGeometry(plateW, plateH), plateMat);
+	milePlate.position.set(-W / 2 + PAD + plateW / 2, boardY, 0.2);
+	group.add(milePlate);
+	parts.push({ mat: plateMat, base: new THREE.Color(1, 1, 1), gain: 0.95 });
+
 	// glass
 	const glassMat = neonMat(glassColor);
 	const glass = neonStrokes(GLASSES[track.drink.glass], glassMat, 0.06);
-	const gs = finale ? 1.15 : 1;
+	const gs = finale ? 1.2 : 1.1;
 	glass.scale.setScalar(gs);
-	glass.position.set(-W / 2 + (finale ? 2.4 : 2.0), lift + 0.5, 0.25);
+	glass.position.set(W / 2 - PAD - glassW / 2, lift + 0.55, 0.25);
 	group.add(glass);
 	parts.push({ mat: glassMat, base: glassColor.clone(), gain: 2.0 });
 
-	// title + drink line
-	const textX = finale ? 1.4 : 1.25;
-	const textW = W - (finale ? 5.6 : 4.6);
+	// title
 	const title = neonText(track.title, accent, {
 		font: FONTS.neon,
 		size: 150,
-		maxWidth: 1050,
-		scale: finale ? 0.0085 : 0.0072,
-		maxW: textW
+		maxWidth: 1400,
+		scale: finale ? 0.009 : 0.0082,
+		maxW: textW,
+		maxH: H * 0.42
 	});
-	title.mesh.position.set(textX, boardY + 0.55, 0.22);
+	title.mesh.position.set(textX, boardY + H * 0.2, 0.22);
 	group.add(title.mesh);
 	parts.push({ mat: title.mat, base: accent.clone(), gain: 1.7, glitch: index === 3 });
 
-	const drink = neonText(track.drink.name.toUpperCase(), glassColor, {
+	// artist(s): white tube lettering
+	const ink = new THREE.Color(1, 0.93, 0.86);
+	const artist = neonText(track.artists.join(', ').toUpperCase(), ink, {
+		font: FONTS.display,
+		size: 96,
+		maxWidth: 2200,
+		scale: 0.0068,
+		maxW: textW,
+		maxH: H * 0.2,
+		tracking: 4
+	});
+	artist.mesh.position.set(textX, boardY - H * 0.1, 0.22);
+	group.add(artist.mesh);
+	parts.push({ mat: artist.mat, base: ink.clone(), gain: 1.0 });
+
+	// pairing
+	const drink = neonText(`PAIRS WITH  ${track.drink.name.toUpperCase()}`, glassColor, {
 		font: FONTS.display,
 		size: 80,
-		scale: 0.0056,
+		maxWidth: 2400,
+		scale: 0.0058,
 		maxW: textW,
 		tracking: 6
 	});
-	drink.mesh.position.set(textX, lift + 0.75, 0.22);
+	drink.mesh.position.set(textX, lift + 0.62, 0.22);
 	group.add(drink.mesh);
 	parts.push({ mat: drink.mat, base: glassColor.clone(), gain: 1.1 });
 
@@ -338,6 +380,7 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 		marker: { mat: mmat, z: mz },
 		// added to the scene separately so it isn't rotated with the sign
 		markerObj: marker,
+		center: new THREE.Vector3(at.x, boardY, at.z),
 		onAt: null,
 		power: 0,
 		seed: index * 7.13 + 1
@@ -610,6 +653,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	grade.uniforms.uRes.value = new THREE.Vector2();
 	composer.addPass(grade);
 
+	let baseFov = 58;
 	function resize() {
 		const w = canvas.clientWidth || window.innerWidth;
 		const h = canvas.clientHeight || window.innerHeight;
@@ -617,7 +661,8 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		composer.setSize(w, h);
 		camera.aspect = w / h;
 		// keep the road framed on tall phones
-		camera.fov = w / h < 0.8 ? 72 : 58;
+		baseFov = w / h < 0.8 ? 72 : 58;
+		camera.fov = baseFov;
 		camera.updateProjectionMatrix();
 		road
 			.getRenderTarget()
@@ -688,12 +733,24 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		let focusIndex = -1;
 		let focus = 0;
 		let driveInFocus = 0;
+		let zoom = 0;
 		if (stop?.sign !== undefined) {
 			focus = near;
 			focusIndex = stop.sign;
+			// frame the board: turn toward it and lean in (zoom) so it reads on a phone
 			const s = signs[focusIndex];
-			if (s.side === 0) pitch += 0.1 * focus;
-			else yaw += -s.side * (camera.aspect < 0.8 ? 0.42 : 0.2) * focus;
+			const here = along(z, lat);
+			const dx = s.center.x - here.x;
+			const dz = s.center.z - here.z;
+			let dy = Math.atan2(-dx, -dz) - yaw;
+			dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+			// clamp so passing right beside a board doesn't whip the camera around
+			dy = THREE.MathUtils.clamp(dy, -0.6, 0.6);
+			const phone = camera.aspect < 0.8;
+			yaw += dy * (phone ? 1 : 0.8) * focus;
+			const up = Math.min(0.14, Math.atan2(s.center.y - EYE, Math.hypot(dx, dz)));
+			pitch += up * (phone ? 0.9 : 0.75) * focus;
+			zoom = (phone ? 0.2 : 0.16) * focus;
 		} else if (stop?.driveIn && driveIn) {
 			driveInFocus = near;
 			const here = along(z, lat);
@@ -724,6 +781,11 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			yaw - pointerS.x * 0.1,
 			lean - pointerS.x * 0.01 + Math.sin(t * 0.5) * 0.004
 		);
+		const fov = baseFov * (1 - zoom);
+		if (Math.abs(camera.fov - fov) > 0.01) {
+			camera.fov = fov;
+			camera.updateProjectionMatrix();
+		}
 		camera.getWorldDirection(camF);
 		sky.position.copy(camera.position);
 
