@@ -24,6 +24,7 @@
 		"@cloudflare/workers-types": "^4.20260610.1",
 		"@iconify-json/fa-solid": "^1.2.1",
 		"@iconify-json/material-symbols": "^1.2.12",
+		"@iconify-json/simple-icons": "^1.2.106",
 		"@sveltejs/adapter-cloudflare": "^7.2.8",
 		"@sveltejs/kit": "^2.15.1",
 		"@sveltejs/vite-plugin-svelte": "^5.0.3",

@@ -3,9 +3,25 @@
 	import { music2026 as data } from '$lib/music/2026';
 	import type { Drive, DriveFrame } from '$lib/music/lastcall/scene';
 	import { hasDriveIn, segmentCount } from '$lib/music/lastcall/layout';
+	import Stereo from '$lib/music/lastcall/Stereo.svelte';
+	import SpotifyIcon from '~icons/simple-icons/spotify';
+	import type { Track } from '$lib/music/2026';
+	import { spotifyTrackId } from '$lib/music/spotify';
+	import type { PageData } from './$types';
+
+	let { data: live }: { data: PageData } = $props();
+
+	/** Spotify metadata (when we have it) wins over the repo's placeholder text. */
+	const metaFor = (t: Track) => live.spotify[t.rank];
+	const withSpotify = (t: Track): Track => {
+		const m = metaFor(t);
+		return m
+			? { ...t, title: m.name, artists: m.artists.map((a) => a.name), album: m.album.name }
+			: t;
+	};
 
 	/** The road counts down: last rank first, #1 at the end. */
-	const road = [...data.tracks].sort((a, b) => b.rank - a.rank);
+	const road = [...data.tracks].sort((a, b) => b.rank - a.rank).map(withSpotify);
 	const N = road.length;
 	const show = data.performance;
 	const showOnRoad = hasDriveIn(N, show);
@@ -26,6 +42,16 @@
 	let lastFocus = $state(-1);
 
 	const current = $derived(lastFocus >= 0 ? road[lastFocus] : null);
+	const currentMeta = $derived(current ? metaFor(current) : undefined);
+	/** The stereo follows the sign you last passed (or the first one with a Spotify link). */
+	// The embed only needs the ID, so the stereo works even if the metadata fetch didn't.
+	const trackUri = (t: Track) => {
+		const id = spotifyTrackId(t.spotifyUrl);
+		return id ? `spotify:track:${id}` : null;
+	};
+	const dialTrack = $derived(
+		(current && trackUri(current) ? current : road.find((t) => trackUri(t))) ?? null
+	);
 	const clock = $derived.by(() => {
 		const mins = Math.round(127 + f.progress * (352 - 127));
 		const h = Math.floor(mins / 60);
@@ -134,6 +160,10 @@
 			<div class="mono dash">
 				<span>{clock}<small>AM</small></span>
 				<span class="mph">{Math.round(f.mph).toString().padStart(2, '0')}<small>MPH</small></span>
+				<Stereo
+					uri={dialTrack ? trackUri(dialTrack) : null}
+					label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
+				/>
 			</div>
 		</header>
 
@@ -170,6 +200,26 @@
 					</p>
 					<p class="mono pairing"><span>pairs with</span> {current.drink.name}</p>
 				</div>
+				{#if currentMeta}
+					<a
+						class="spot"
+						href={currentMeta.url}
+						target="_blank"
+						rel="noreferrer"
+						style:pointer-events={f.focus > 0.5 ? 'auto' : 'none'}
+						aria-label={`${current.title} on Spotify`}
+					>
+						{#if currentMeta.cover}
+							<img
+								src={currentMeta.cover.url}
+								width={currentMeta.cover.width}
+								height={currentMeta.cover.height}
+								alt={`${currentMeta.album.name} cover`}
+							/>
+						{/if}
+						<span class="mono"><SpotifyIcon aria-hidden="true" /> Play on Spotify</span>
+					</a>
+				{/if}
 			</aside>
 		{/if}
 
@@ -195,7 +245,8 @@
 			<h2>Sun's up.</h2>
 			<p class="lede">That's the drive. Here's the whole mix for the next one.</p>
 			<div class="actions">
-				<a class="btn" href={data.playlistUrl} target="_blank" rel="noreferrer">Open the playlist</a
+				<a class="btn" href={data.playlistUrl} target="_blank" rel="noreferrer"
+					><SpotifyIcon aria-hidden="true" /> Open on Spotify</a
 				>
 				<button class="btn ghost" onclick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
 					Back to the bar ↑
@@ -218,7 +269,15 @@
 						<h3>{t.title}</h3>
 						<p class="artists">{t.artists.join(', ')}</p>
 						<p class="mono pairing"><span>pairs with</span> {t.drink.name}</p>
+						{#if metaFor(t)}
+							<a class="mono listen" href={metaFor(t)?.url} target="_blank" rel="noreferrer"
+								><SpotifyIcon aria-hidden="true" /> Play on Spotify</a
+							>
+						{/if}
 					</div>
+					{#if mode === 'flat' && metaFor(t)?.cover}
+						<img class="cover" src={metaFor(t)?.cover?.url} alt="" width="72" height="72" />
+					{/if}
 				</li>
 			{/each}
 		</ol>
@@ -324,6 +383,7 @@
 		text-shadow: 0 0 12px rgba(255, 177, 59, 0.55);
 		font-size: 0.95rem;
 		font-variant-numeric: tabular-nums;
+		align-items: center;
 	}
 	.dash small {
 		font-size: 0.6rem;
@@ -532,7 +592,7 @@
 	}
 	.tracklist li {
 		display: grid;
-		grid-template-columns: 56px 1fr;
+		grid-template-columns: 56px 1fr auto;
 		gap: 16px;
 		align-items: start;
 	}
@@ -662,6 +722,59 @@
 			right: 16px;
 			bottom: 16px;
 			width: auto;
+		}
+	}
+	/* Spotify: covers shown as-is with rounded corners, always linking back */
+	.spot {
+		margin-left: auto;
+		display: grid;
+		justify-items: end;
+		gap: 8px;
+		flex-shrink: 0;
+		color: var(--ink);
+		text-decoration: none;
+	}
+	.spot img {
+		width: 96px;
+		height: 96px;
+		border-radius: 4px;
+		box-shadow: 0 8px 30px rgb(0 0 0 / 0.6);
+	}
+	.spot span,
+	.listen {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 0.68rem;
+		color: var(--ink);
+		text-decoration: none;
+	}
+	.spot :global(svg),
+	.listen :global(svg),
+	.btn :global(svg) {
+		width: 1.1em;
+		height: 1.1em;
+		color: #1ed760;
+		vertical-align: -0.2em;
+	}
+	.listen {
+		margin-top: 8px;
+	}
+	.tracklist .cover {
+		border-radius: 4px;
+	}
+	@media (max-width: 640px) {
+		.spot img {
+			width: 64px;
+			height: 64px;
+		}
+		/* keep the logo for attribution, drop the words */
+		.spot span {
+			font-size: 0;
+		}
+		.spot span :global(svg) {
+			width: 16px;
+			height: 16px;
 		}
 	}
 </style>

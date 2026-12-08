@@ -32,9 +32,11 @@ export interface Track {
 	title: string;
 	artists: string[];
 	album?: string;
+	/**
+	 * Paste the share link (or spotify:track: URI). Title, artists, album and cover
+	 * come from Spotify at request time. The text above is only the fallback.
+	 */
 	spotifyUrl?: string;
-	/** Cover art under /static/images/music/2026/. */
-	cover?: string;
 	/** Neon color for the sign title. Eventually sampled from the cover. */
 	accent: string;
 	drink: Drink;

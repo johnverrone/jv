@@ -53,3 +53,18 @@ and the camera adds a stop that turns toward the screen. The screen shows a
 procedural concert shader, so nothing from the real footage is in the scene.
 The HTML card plays the video in a click-to-load youtube-nocookie embed that
 unloads once you drive away.
+
+## Spotify
+
+- **Songs**: paste each track's share link into `spotifyUrl` in `2026.ts`. The
+  repo only keeps the ID. `+page.server.ts` fetches `GET /v1/tracks/{id}` with
+  Client Credentials (`src/lib/server/spotify.ts`) and caches it at the edge for
+  an hour. If the fetch fails, the page falls back to the placeholder text.
+- **Secrets**: `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` live in `.env`
+  locally and as wrangler secrets in prod (see `.env.example`).
+- **Covers** only appear in the HTML readout, unmodified with 4px corners,
+  next to the Spotify logo and a link back. The 3D billboards stay neon text.
+- **Car stereo** (`Stereo.svelte`) is Spotify's Embed iFrame API. It loads only
+  after the visitor turns it on, cues the sign you're passing while paused, and
+  offers "tune in" while something's playing. Nothing autoplays or syncs to the
+  drive.
