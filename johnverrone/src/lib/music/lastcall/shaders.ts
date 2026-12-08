@@ -103,7 +103,7 @@ export const makeRoadShader = (curve: string) => ({
 			for (int s = 0; s < 2; s++){
 				float hx = (s == 0 ? -0.75 : 0.75);
 				float spread = 0.5 + ahead*0.2;
-				beam += exp(-pow(side - hx, 2.0) / (2.0*spread*spread));
+				beam += exp(-(side - hx)*(side - hx) / (2.0*spread*spread));
 			}
 			beam *= smoothstep(1.0, 6.0, ahead) * exp(-ahead/30.0);
 			light += vec3(1.0, 0.92, 0.78) * beam * 1.6;
@@ -168,7 +168,25 @@ export const skyShader = {
 
 			vec3 night = mix(vec3(0.1, 0.05, 0.1), vec3(0.018, 0.022, 0.055), smoothstep(0.0, 0.16, h));
 			night = mix(night, vec3(0.004, 0.005, 0.014), smoothstep(0.14, 0.7, h));
-			night += vec3(0.3, 0.1, 0.04) * exp(-max(h, 0.0)*16.0) * (0.35 + 0.65*smoothstep(1.2, 0.0, abs(az)));
+			night += vec3(0.3, 0.08, 0.13) * exp(-max(h, 0.0)*16.0) * (0.35 + 0.65*smoothstep(1.2, 0.0, abs(az)));
+
+			// distant city: a big one dead ahead, a smaller one off to the left
+			float city = smoothstep(0.8, 0.12, abs(az - 0.05)) + 0.65*smoothstep(0.32, 0.04, abs(az + 1.5));
+			float night1 = 1.0 - smoothstep(0.0, 0.8, uDawn);
+			// sodium/neon haze over the city
+			night += vec3(0.34, 0.07, 0.24) * city * exp(-max(h, 0.0)*20.0) * night1;
+			night += vec3(0.05, 0.12, 0.16) * city * exp(-max(h, 0.0)*7.0) * night1;
+			// two searchlights sweeping out of downtown
+			for (int k = 0; k < 2; k++) {
+				float fk = float(k);
+				vec2 o = vec2(0.05 + (fk - 0.5)*0.32, 0.02);
+				float a = 0.42*sin(uTime*(0.21 + fk*0.07) + fk*2.1);
+				vec2 dirB = vec2(sin(a), cos(a));
+				vec2 pq = vec2(az, h) - o;
+				float al = max(dot(pq, dirB), 0.0);
+				float pe = abs(pq.x*dirB.y - pq.y*dirB.x);
+				night += vec3(0.55, 0.6, 0.85) * step(0.0, dot(pq, dirB)) * exp(-pe/(0.0018 + al*0.022)) * exp(-al*2.6) * 0.085 * night1;
+			}
 
 			vec3 cell = floor(d*280.0);
 			float s = hash13(cell);
@@ -184,7 +202,25 @@ export const skyShader = {
 
 			vec3 col = mix(night, dawn, smoothstep(0.0, 1.0, uDawn));
 
-			float ridge = 0.01 + 0.03*n1(az*2.6 + 3.0) + 0.016*n1(az*9.0) + 0.005*n1(az*31.0);
+			// skyline (drawn before the ridge, so the hills cut off its base)
+			float cols = az*46.0;
+			float id = floor(cols);
+			float r = h1(id + 17.0);
+			float tower = step(0.9, r);
+			float bh = city * (0.04 + 0.06*r*r*r + 0.015*h1(id*1.7 + 3.0) + tower*0.035);
+			float inB = step(h, bh) * step(0.02, city);
+			vec2 wc = vec2(floor(cols*4.0), floor(h*320.0));
+			float lit = step(0.7, hash13(vec3(wc, id))) * step(0.35, fract(cols*4.0)) * step(0.4, fract(h*320.0));
+			vec3 winC = mix(vec3(1.0, 0.72, 0.42), vec3(0.55, 0.9, 1.0), step(0.72, h1(wc.x + wc.y*3.1)));
+			vec3 bcol = mix(vec3(0.014, 0.01, 0.028), vec3(0.17, 0.09, 0.15), uDawn) + winC*lit*0.4*night1;
+			col = mix(col, bcol, inB);
+			// red aircraft beacons on the tall ones
+			float bx = fract(cols) - 0.5;
+			float blink = step(0.5, fract(uTime*0.5 + r*7.0));
+			col += vec3(1.6, 0.1, 0.08) * tower * city * blink * night1
+				* exp(-(bx*9.0)*(bx*9.0)) * exp(-((h - bh - 0.003)*700.0)*((h - bh - 0.003)*700.0));
+
+			float ridge = (0.01 + 0.03*n1(az*2.6 + 3.0) + 0.016*n1(az*9.0) + 0.005*n1(az*31.0)) * (1.0 - 0.55*min(city, 1.0));
 			float m = smoothstep(ridge + 0.0015, ridge - 0.0015, h);
 			col = mix(col, mix(vec3(0.008, 0.008, 0.016), vec3(0.16, 0.08, 0.12), uDawn), m);
 

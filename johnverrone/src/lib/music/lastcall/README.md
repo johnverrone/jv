@@ -71,3 +71,17 @@ unloads once you drive away.
   hear full tracks, everyone else gets 30s previews. Starting the drive-in film
   switches it off. Note: Spotify's developer policy bars syncing recordings to
   visual media, and scroll-driven song changes sit close to that line.
+
+## Ambience pass (Florida night)
+
+- `ambience.ts`: instanced palms (procedural trunks + comb-edged fronds), about a
+  quarter uplit in pink/teal/violet with glow pools, plus wooden power poles
+  with sagging wires on the left. Placement is seeded and keeps clear of signs,
+  the tunnel, the overpass and the drive-in lot.
+- Billboards (`rigSign` in `scene.ts`): catwalk and railing, back bracing,
+  gooseneck lamps with additive light cones, and a warm wash on the panel. All
+  of it powers on with the sign's flicker.
+- Sky: a distant skyline (lit windows, red beacons) in a dip in the ridge,
+  magenta city haze, and two sweeping searchlights. GLSL note: never `pow()` a
+  value that can be negative, and guard divisions. One NaN in the sky and bloom
+  smears it over the whole frame (black screen).

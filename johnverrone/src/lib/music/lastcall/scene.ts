@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -13,6 +14,7 @@ import { neonMat, neonStrokes, neonText, type NeonPart } from './neon';
 import { makeRoadShader, skyShader, rainShader, gradeShader } from './shaders';
 import { START_Z, along, curveGLSL, frameAt, setEnding, turnRate } from './curve';
 import { TUNNEL_SPACING, buildWorld } from './world';
+import { buildAmbience } from './ambience';
 import { FONTS, glowTexture, mileMarkerTexture } from './textures';
 
 export interface DriveFrame {
@@ -92,6 +94,125 @@ interface Sign {
 }
 
 const DARK = new THREE.MeshBasicMaterial({ color: 0x060609 });
+
+/* Billboard rigging: catwalk, gooseneck lamps, light cones and the warm wash they throw. */
+const LAMP_WARM = new THREE.Color(1.0, 0.84, 0.62);
+const texCache = new Map<string, THREE.Texture>();
+function washTexture(n: number) {
+	const key = `wash${n}`;
+	if (texCache.has(key)) return texCache.get(key)!;
+	const c = document.createElement('canvas');
+	c.width = 512;
+	c.height = 256;
+	const g = c.getContext('2d')!;
+	g.fillStyle = '#000';
+	g.fillRect(0, 0, 512, 256);
+	for (let i = 0; i < n; i++) {
+		const x = ((i + 0.5) / n) * 512;
+		g.save();
+		g.translate(x, -20);
+		g.scale(0.62, 1);
+		const r = g.createRadialGradient(0, 0, 0, 0, 0, 300);
+		r.addColorStop(0, 'rgba(255,255,255,0.95)');
+		r.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+		r.addColorStop(1, 'rgba(255,255,255,0)');
+		g.fillStyle = r;
+		g.globalCompositeOperation = 'lighter';
+		g.fillRect(-500, 0, 1000, 300);
+		g.restore();
+	}
+	const t = new THREE.CanvasTexture(c);
+	t.colorSpace = THREE.SRGBColorSpace;
+	texCache.set(key, t);
+	return t;
+}
+function beamTexture() {
+	if (texCache.has('beam')) return texCache.get('beam')!;
+	const c = document.createElement('canvas');
+	c.width = 4;
+	c.height = 128;
+	const g = c.getContext('2d')!;
+	const grad = g.createLinearGradient(0, 0, 0, 128);
+	grad.addColorStop(0, 'rgba(255,255,255,1)');
+	grad.addColorStop(0.5, 'rgba(255,255,255,0.35)');
+	grad.addColorStop(1, 'rgba(255,255,255,0.08)');
+	g.fillStyle = grad;
+	g.fillRect(0, 0, 4, 128);
+	const t = new THREE.CanvasTexture(c);
+	texCache.set('beam', t);
+	return t;
+}
+const additive = (map: THREE.Texture) =>
+	new THREE.MeshBasicMaterial({
+		map,
+		transparent: true,
+		blending: THREE.AdditiveBlending,
+		depthWrite: false,
+		toneMapped: false,
+		side: THREE.DoubleSide
+	});
+
+function rigSign(
+	group: THREE.Group,
+	parts: NeonPart[],
+	W: number,
+	H: number,
+	lift: number,
+	n: number
+) {
+	const top = lift + H;
+	const steel: THREE.BufferGeometry[] = [];
+	const heads: THREE.BufferGeometry[] = [];
+	const cones: THREE.BufferGeometry[] = [];
+
+	// catwalk + railing along the bottom edge
+	steel.push(new THREE.BoxGeometry(W - 0.2, 0.06, 0.9).translate(0, lift - 0.06, 0.48));
+	steel.push(new THREE.BoxGeometry(W - 0.2, 0.035, 0.035).translate(0, lift + 0.5, 0.9));
+	for (let x = -W / 2 + 0.2; x <= W / 2 - 0.1; x += 1.6) {
+		steel.push(new THREE.BoxGeometry(0.035, 0.56, 0.035).translate(x, lift + 0.22, 0.9));
+	}
+	// back bracing (visible as you pass)
+	for (const y of [lift + 0.7, top - 0.7]) {
+		steel.push(new THREE.BoxGeometry(W + 0.3, 0.14, 0.14).translate(0, y, -0.32));
+	}
+
+	const UPv = new THREE.Vector3(0, -1, 0);
+	const qd = new THREE.Quaternion();
+	for (let i = 0; i < n; i++) {
+		const x = -W / 2 + ((i + 0.5) / n) * W;
+		steel.push(new THREE.BoxGeometry(0.07, 0.55, 0.07).translate(x, top + 0.25, -0.05));
+		steel.push(new THREE.BoxGeometry(0.07, 0.07, 1.55).translate(x, top + 0.52, 0.7));
+		heads.push(new THREE.BoxGeometry(0.42, 0.16, 0.3).rotateX(0.5).translate(x, top + 0.44, 1.45));
+		const from = new THREE.Vector3(x, top + 0.36, 1.45);
+		const to = new THREE.Vector3(x, lift + H * 0.3, 0.17);
+		const dir = to.clone().sub(from);
+		const len = dir.length();
+		qd.setFromUnitVectors(UPv, dir.normalize());
+		cones.push(
+			new THREE.CylinderGeometry(0.14, 1.05, len, 14, 1, true)
+				.translate(0, -len / 2, 0)
+				.applyQuaternion(qd)
+				.translate(from.x, from.y, from.z)
+		);
+	}
+
+	group.add(new THREE.Mesh(mergeGeometries(steel)!, DARK));
+
+	const headMat = new THREE.MeshBasicMaterial({ color: LAMP_WARM.clone(), toneMapped: false });
+	group.add(new THREE.Mesh(mergeGeometries(heads)!, headMat));
+	parts.push({ mat: headMat, base: LAMP_WARM.clone(), gain: 3 });
+
+	const coneMat = additive(beamTexture());
+	group.add(new THREE.Mesh(mergeGeometries(cones)!, coneMat));
+	parts.push({ mat: coneMat, base: LAMP_WARM.clone(), gain: 0.13 });
+
+	const washMat = additive(washTexture(n));
+	washMat.side = THREE.FrontSide;
+	const wash = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.1, H - 0.1), washMat);
+	wash.position.set(0, lift + H / 2, 0.16);
+	group.add(wash);
+	parts.push({ mat: washMat, base: LAMP_WARM.clone(), gain: 0.28 });
+}
 
 function buildSign(track: Track, index: number, finale: boolean): Sign {
 	const side = finale ? 0 : index % 2 === 0 ? 1 : -1;
@@ -182,6 +303,8 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 	drink.mesh.position.set(textX, lift + 0.75, 0.22);
 	group.add(drink.mesh);
 	parts.push({ mat: drink.mat, base: glassColor.clone(), gain: 1.1 });
+
+	rigSign(group, parts, W, H, lift, finale ? 4 : 3);
 
 	const at = along(z, finale ? 0 : side * 11);
 	group.position.set(at.x, 0, at.z);
@@ -306,6 +429,19 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		overpassZ: OVERPASS_Z,
 		high,
 		clearings: driveIn ? [driveIn.clearing] : []
+	});
+
+	/* palms, uplights, power lines */
+	const ambience = buildAmbience(scene, {
+		startZ: START_Z,
+		endZ: END_Z,
+		tunnel: TUNNEL,
+		overpassZ: OVERPASS_Z,
+		high,
+		avoid: [
+			...signs.map((s) => ({ ...along(s.z, s.side * 11), r: 8 })),
+			...(driveIn ? [driveIn.clearing] : [])
+		]
 	});
 
 	/* road: one big reflective plane, shaded procedurally */
@@ -439,7 +575,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		const g = new THREE.Group();
 		const mat = new THREE.SpriteMaterial({
 			map: glow,
-			color: new THREE.Color(1.6, 1.5, 1.3),
+			color: new THREE.Color(1.25, 1.2, 1.05),
 			blending: THREE.AdditiveBlending,
 			depthWrite: false,
 			toneMapped: false
@@ -447,7 +583,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		for (const s of [-0.7, 0.7]) {
 			const sp = new THREE.Sprite(mat);
 			sp.position.set(s, 0.7, 0);
-			sp.scale.setScalar(1.5);
+			sp.scale.setScalar(0.95);
 			g.add(sp);
 		}
 		const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.1, 4.4), DARK);
@@ -610,6 +746,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			density: lerp(0.0095, 0.0055, dawn),
 			dawn
 		});
+		ambience.update(dawn);
 		roadU.uFogColor.value.copy(fogC);
 		roadU.uFogDensity.value = lerp(0.0095, 0.0055, dawn);
 		roadU.uLampPower.value = 1 - dawn * 0.85;
@@ -699,6 +836,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			});
 			road.dispose();
 			world.dispose();
+			ambience.dispose();
 			composer.dispose();
 			rt.dispose();
 			renderer.dispose();

@@ -610,6 +610,9 @@
 		border: 1px solid #fff6ec;
 		text-decoration: none;
 		cursor: pointer;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
 	}
 	.btn.ghost {
 		background: transparent;
