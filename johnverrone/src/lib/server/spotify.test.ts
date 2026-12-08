@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { spotifyTrackId } from '../music/spotify';
+import { shortTitle, spotifyTrackId } from '../music/spotify';
 import { createSpotify, resetSpotifyToken, SpotifyError } from './spotify';
 
 const creds = { SPOTIFY_CLIENT_ID: 'id', SPOTIFY_CLIENT_SECRET: 'secret' };
@@ -56,6 +56,22 @@ describe('spotifyTrackId', () => {
 		['nope', null],
 		[undefined, null]
 	])('%s → %s', (input, out) => expect(spotifyTrackId(input)).toBe(out));
+});
+
+describe('shortTitle', () => {
+	it.each([
+		['Crash First (with mgk)', 'Crash First'],
+		[
+			'thoughts i have while lying in bed - with Beach Weather',
+			'thoughts i have while lying in bed'
+		],
+		[
+			'Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]',
+			'Flower In A Hurricane'
+		],
+		["Thinking 'bout You", "Thinking 'bout You"],
+		['Without Me (Remastered)', 'Without Me (Remastered)']
+	])('%s → %s', (input, out) => expect(shortTitle(input)).toBe(out));
 });
 
 describe('spotify client', () => {

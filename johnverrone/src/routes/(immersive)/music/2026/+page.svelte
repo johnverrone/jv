@@ -6,7 +6,7 @@
 	import Stereo from '$lib/music/lastcall/Stereo.svelte';
 	import SpotifyIcon from '~icons/simple-icons/spotify';
 	import type { Track } from '$lib/music/2026';
-	import { spotifyTrackId } from '$lib/music/spotify';
+	import { shortTitle, spotifyTrackId } from '$lib/music/spotify';
 	import type { PageData } from './$types';
 
 	let { data: live }: { data: PageData } = $props();
@@ -16,7 +16,12 @@
 	const withSpotify = (t: Track): Track => {
 		const m = metaFor(t);
 		return m
-			? { ...t, title: m.name, artists: m.artists.map((a) => a.name), album: m.album.name }
+			? {
+					...t,
+					title: shortTitle(m.name),
+					artists: m.artists.map((a) => a.name),
+					album: m.album.name
+				}
 			: t;
 	};
 

@@ -94,95 +94,184 @@ export const music2026: MusicWeek2026 = {
 	signoff: '- jv',
 	playlistUrl: 'https://open.spotify.com/playlist/37i9dQZEVXgJWno2lsEmKK',
 	playlistId: '37i9dQZEVXgJWno2lsEmKK',
+	// Playlist order = rank (#1 first). Order isn't final. Drinks and accents are still
+	// placeholders, cycled from the first pass. Spotify supplies the live title/artists.
 	tracks: [
 		{
 			rank: 1,
-			title: 'Opalite',
-			artists: ['Taylor Swift'],
-			album: 'The Life of a Showgirl',
+			title: 'Crash First',
+			artists: ['honestav', 'mgk'],
+			spotifyUrl: 'https://open.spotify.com/track/5KoNZJsXDXoQrgCMoHY6FO',
 			accent: NEON.cyan,
 			drink: { name: 'Champagne, Straight From the Bottle', glass: 'flute', color: NEON.amber }
 		},
 		{
 			rank: 2,
-			title: 'Hit the Wall',
-			artists: ['Gracie Abrams'],
+			title: 'thoughts i have while lying in bed',
+			artists: ['The Maine', 'Beach Weather'],
+			spotifyUrl: 'https://open.spotify.com/track/1K75LoddxhlcgwPByU4CaQ',
 			accent: NEON.pink,
 			drink: { name: 'Whiskey Neat', glass: 'rocks', color: NEON.amber }
 		},
 		{
 			rank: 3,
-			title: 'DAISIES',
-			artists: ['Justin Bieber'],
-			album: 'SWAG',
+			title: 'Distracted',
+			artists: ['Honey Revenge'],
+			spotifyUrl: 'https://open.spotify.com/track/1HoeufSZIJVVY9HVGJfSrg',
 			accent: NEON.lime,
 			drink: { name: 'Aperol Spritz', glass: 'wine', color: NEON.amber }
 		},
 		{
 			rank: 4,
-			title: 'The Fate of Ophelia',
-			artists: ['Taylor Swift'],
-			album: 'The Life of a Showgirl',
+			title: 'So Far So Fake',
+			artists: ['Pierce The Veil'],
+			spotifyUrl: 'https://open.spotify.com/track/3fWibgdtgIie6LKTZ2rUoI',
 			accent: NEON.violet,
 			drink: { name: 'Gin Martini, Two Olives', glass: 'martini', color: NEON.cyan }
 		},
 		{
 			rank: 5,
-			title: 'thoughts i have while lying in bed',
-			artists: ['The Maine', 'Beach Weather'],
+			title: 'Weather For Tennis',
+			artists: ['Hilary Duff'],
+			spotifyUrl: 'https://open.spotify.com/track/7lPuRK4llInMs7m7lGkDCM',
 			accent: NEON.ice,
 			drink: { name: 'Gas Station Coffee', glass: 'mug', color: NEON.amber }
 		},
 		{
 			rank: 6,
-			title: 'Man I Need',
-			artists: ['Olivia Dean'],
+			title: '12 to 12',
+			artists: ['sombr'],
+			spotifyUrl: 'https://open.spotify.com/track/05od2qm2MTSKCHxy1GBp5W',
 			accent: NEON.amber,
 			drink: { name: 'French 75', glass: 'coupe', color: NEON.pink }
 		},
 		{
 			rank: 7,
-			title: 'Risk',
-			artists: ['Gracie Abrams'],
+			title: 'Walk This World With Me',
+			artists: ['The Home Team'],
+			spotifyUrl: 'https://open.spotify.com/track/3YAbKZu8vQYOg8ddPOBV3T',
 			accent: NEON.red,
 			drink: { name: 'Tequila Shot, No Lime', glass: 'shot', color: NEON.lime }
 		},
 		{
 			rank: 8,
-			title: 'SPEED DEMON',
-			artists: ['Justin Bieber'],
-			album: 'SWAG II',
+			title: "Thinking 'bout You",
+			artists: ['STELLA LEFTY'],
+			spotifyUrl: 'https://open.spotify.com/track/6pxf2SRlRfBwnQKcUZCm2s',
 			accent: NEON.cyan,
 			drink: { name: 'Vodka Red Bull', glass: 'highball', color: NEON.red }
 		},
 		{
 			rank: 9,
-			title: 'Sally, When The Wine Runs Out',
-			artists: ['ROLE MODEL'],
+			title: 'iloveitiloveitiloveit',
+			artists: ['Bella Kay'],
+			spotifyUrl: 'https://open.spotify.com/track/5IMpnpD0tQVcqWlVIgtAtV',
 			accent: NEON.pink,
 			drink: { name: 'Boxed Wine, Room Temp', glass: 'wine', color: NEON.violet }
 		},
 		{
 			rank: 10,
-			title: 'Backwards',
-			artists: ['Jonas Brothers'],
+			title: 'Greener',
+			artists: ['Taylor Acorn'],
+			spotifyUrl: 'https://open.spotify.com/track/3xDr7dq8Om1d25IOVPKqxI',
 			accent: NEON.amber,
 			drink: { name: 'Ice Cold Pilsner', glass: 'pint', color: NEON.amber }
 		},
 		{
 			rank: 11,
-			title: 'drop dead',
-			artists: ['Olivia Rodrigo'],
+			title: 'Hinge Boy',
+			artists: ['Julia Wolf'],
+			spotifyUrl: 'https://open.spotify.com/track/3knISlkYnqF6KnFoebGx1O',
 			accent: NEON.violet,
 			drink: { name: 'Cherry Coke', glass: 'can', color: NEON.red }
 		},
 		{
 			rank: 12,
-			title: 'Elizabeth Taylor',
-			artists: ['Taylor Swift'],
-			album: 'The Life of a Showgirl',
+			title: 'Do Me Like That',
+			artists: ['The Paradox'],
+			spotifyUrl: 'https://open.spotify.com/track/1y6lq1wrAspWEgRJmYb11S',
 			accent: NEON.white,
 			drink: { name: 'Dirty Martini', glass: 'martini', color: NEON.lime }
+		},
+		{
+			rank: 13,
+			title: 'Bad Guy',
+			artists: ['Falling In Reverse', 'Saraya'],
+			spotifyUrl: 'https://open.spotify.com/track/7uAWPqXthO4pO2Exc8V90t',
+			accent: NEON.cyan,
+			drink: { name: 'Champagne, Straight From the Bottle', glass: 'flute', color: NEON.amber }
+		},
+		{
+			rank: 14,
+			title: 'harder to lie.',
+			artists: ['elijah'],
+			spotifyUrl: 'https://open.spotify.com/track/45LJbBzB4myDfVRGVp69om',
+			accent: NEON.pink,
+			drink: { name: 'Whiskey Neat', glass: 'rocks', color: NEON.amber }
+		},
+		{
+			rank: 15,
+			title: 'Stupid Questions',
+			artists: ['The Band CAMINO'],
+			spotifyUrl: 'https://open.spotify.com/track/0lGXV07d4gUxpnRhWv4pog',
+			accent: NEON.lime,
+			drink: { name: 'Aperol Spritz', glass: 'wine', color: NEON.amber }
+		},
+		{
+			rank: 16,
+			title: 'Miley',
+			artists: ['Culture Wars'],
+			spotifyUrl: 'https://open.spotify.com/track/4AsToD0gTVWjyzNKjp1ZzY',
+			accent: NEON.violet,
+			drink: { name: 'Gin Martini, Two Olives', glass: 'martini', color: NEON.cyan }
+		},
+		{
+			rank: 17,
+			title: "Debbie Don't Cry",
+			artists: ['Ruel'],
+			spotifyUrl: 'https://open.spotify.com/track/4yO2xMadKaCLKlP6gT4gVi',
+			accent: NEON.ice,
+			drink: { name: 'Gas Station Coffee', glass: 'mug', color: NEON.amber }
+		},
+		{
+			rank: 18,
+			title: 'Last Train Home',
+			artists: ['Oscar Stembridge'],
+			spotifyUrl: 'https://open.spotify.com/track/48vL9BnLGjVR67iMyrj9DZ',
+			accent: NEON.amber,
+			drink: { name: 'French 75', glass: 'coupe', color: NEON.pink }
+		},
+		{
+			rank: 19,
+			title: 'HOW TO SAVE A LIFE',
+			artists: ['Sam Tompkins'],
+			spotifyUrl: 'https://open.spotify.com/track/10GIpT7gdfHaiJNCJ98Q1S',
+			accent: NEON.red,
+			drink: { name: 'Tequila Shot, No Lime', glass: 'shot', color: NEON.lime }
+		},
+		{
+			rank: 20,
+			title: 'Mature',
+			artists: ['Hilary Duff'],
+			spotifyUrl: 'https://open.spotify.com/track/3U50GNE6srE1cHpxbgfJa1',
+			accent: NEON.cyan,
+			drink: { name: 'Vodka Red Bull', glass: 'highball', color: NEON.red }
+		},
+		{
+			rank: 21,
+			title: 'Think Twice',
+			artists: ['Will Linley'],
+			spotifyUrl: 'https://open.spotify.com/track/0McFWtA8kgl5Y92yAuYgwC',
+			accent: NEON.pink,
+			drink: { name: 'Boxed Wine, Room Temp', glass: 'wine', color: NEON.violet }
+		},
+		{
+			rank: 22,
+			title: 'Flower In A Hurricane',
+			artists: ['Justice', 'Tame Impala', 'SZA', 'King Gizzard & The Lizard Wizard'],
+			spotifyUrl: 'https://open.spotify.com/track/4HCOHRCSQelz2GPX8iTamO',
+			accent: NEON.amber,
+			drink: { name: 'Ice Cold Pilsner', glass: 'pint', color: NEON.amber }
 		}
 	],
 	albums: { blurb: 'Placeholder — billboards coming in the next pass.', items: [] },

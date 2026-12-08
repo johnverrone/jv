@@ -35,3 +35,17 @@ export interface SpotifyTrackMeta {
 	cover?: { url: string; width: number; height: number };
 	explicit: boolean;
 }
+
+/**
+ * Sign-friendly title: drops "(with …)", "(feat. …)", "- with …" and "[From …]".
+ * The featured artists are already in `artists`.
+ */
+export function shortTitle(name: string): string {
+	return (
+		name
+			.replace(/\s*\[[^\]]*\]/g, '')
+			.replace(/\s*\((?:with|feat\.?|ft\.?)\s[^)]*\)/gi, '')
+			.replace(/\s+-\s+with\s.*$/i, '')
+			.trim() || name
+	);
+}
