@@ -7,12 +7,7 @@
 		type Drive,
 		type DriveFrame
 	} from '$lib/music/lastcall/scene';
-	import {
-		driveInStop,
-		hasDriveIn,
-		segmentCount,
-		stopForTrack
-	} from '$lib/music/lastcall/layout';
+	import { driveInStop, hasDriveIn, segmentCount, stopForTrack } from '$lib/music/lastcall/layout';
 	import { createAmbienceAudio, type AmbienceAudio } from '$lib/music/lastcall/ambienceAudio';
 	import Stereo from '$lib/music/lastcall/Stereo.svelte';
 	import MobileStereo from '$lib/music/lastcall/MobileStereo.svelte';
@@ -113,9 +108,7 @@
 		return t * t * (3 - 2 * t);
 	};
 	const driveInOpacity = $derived(smooth(0.1, 0.6, f.driveIn));
-	const onSongHighway = $derived(
-		f.segment >= (showOnRoad ? 1.5 : 0.45) && outroOpacity < 0.85
-	);
+	const onSongHighway = $derived(f.segment >= (showOnRoad ? 1.5 : 0.45) && outroOpacity < 0.85);
 	const drivingHudVisible = $derived(introOpacity < 0.45 && outroOpacity < 0.85);
 	const stereoHeld = $derived(
 		rolling || introOpacity > 0.45 || f.driveIn > 0.06 || (showOnRoad && f.segment < 1.5)
@@ -530,8 +523,8 @@
 			style:transform={`translateY(${-(1 - introOpacity) * 30}px)`}
 			style:visibility={introOpacity < 0.01 ? 'hidden' : 'visible'}
 		>
-			<p class="mono eyebrow">{data.title} · 2:07 AM · it's raining</p>
-			<h1>{data.tagline}</h1>
+			<p class="mono eyebrow">{data.tagline}</p>
+			<h1>{data.title}</h1>
 			<p class="lede">{data.intro}</p>
 			<p class="signoff">{data.signoff}</p>
 
@@ -607,9 +600,7 @@
 				style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
 			>
 				<div class="drivein-copy">
-					<p class="mono eyebrow">
-						<span class="tonight">tonight only</span> live performance of the year
-					</p>
+					<p class="mono eyebrow">live performance of the year</p>
 					<div class="drivein-title-row">
 						<h2>{show.title}</h2>
 						<span class="mono meta">{show.artist} · {show.venue}</span>

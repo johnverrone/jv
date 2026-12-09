@@ -60,7 +60,10 @@
 	let fadeRaf = 0;
 	let playSeq = 0;
 
-	const getDecks = (): [HTMLAudioElement | undefined, HTMLAudioElement | undefined] => [deckA, deckB];
+	const getDecks = (): [HTMLAudioElement | undefined, HTMLAudioElement | undefined] => [
+		deckA,
+		deckB
+	];
 	const activeDeck = () => getDecks()[activeIdx];
 	const idleDeck = () => getDecks()[1 - activeIdx];
 
@@ -436,7 +439,8 @@
 					{/if}
 				</div>
 				<p class="artist">
-					{artist}{#if !previewUrl} · open in Spotify{/if}
+					{artist}{#if !previewUrl}
+						· open in Spotify{/if}
 				</p>
 				<div class="prog" aria-hidden="true">
 					<div class="prog-fill" style:width={`${progress * 100}%`}></div>

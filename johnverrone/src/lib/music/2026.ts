@@ -111,34 +111,29 @@ export const NEON = {
 
 export const music2026: MusicWeek2026 = {
 	title: 'Music Week 2026',
-	tagline: 'Last Call',
+	tagline: 'Current Location: Last Call',
 	intro:
-		"It's 2am, the bar's closing, the windshield's soaked and the aux cord is mine. Pop punk always wins. Buckle up.",
+		"That's a wrap on the year. We're finishing a cold one at the bar reminiscing on what got us through the year. Grab the keys, hop in the driver's seat, and buckle up. It's time to take a drive.",
 	signoff: '- jv',
 	voiceOver: {
 		// Drop your recorded voice-over file at static/audio/lastcall-intro.mp3 and uncomment:
-		// audioUrl: '/audio/lastcall-intro.mp3',
+		audioUrl: '/audio/lastcall-intro.m4a',
 		speaker: 'jv',
 		lines: [
 			{
 				start: 0,
-				end: 3.8,
-				text: "Hey—glad you made it. It's 2:07 AM, the bar just called last call, and it's pouring."
+				end: 6.0,
+				text: "Hey—glad you made it. Welcome to Music Week 2026 - let's take a look at the tracks that defined my year."
 			},
 			{
-				start: 3.8,
-				end: 8.2,
-				text: 'Before we head out, welcome to Music Week 2026—twenty-two tracks that defined my year.'
-			},
-			{
-				start: 8.2,
-				end: 12.6,
+				start: 6.0,
+				end: 10.9,
 				text: 'Every sign on the highway home has a song, a drink pairing, and a quick note from me on why it hit.'
 			},
 			{
-				start: 12.6,
-				end: 16.5,
-				text: 'Hop in, turn the key, and let the aux cord take us all the way to sunrise.'
+				start: 10.9,
+				end: 15.3,
+				text: 'Hop in, turn the key, and let the aux take us all the way to sunrise.'
 			}
 		]
 	},
@@ -336,6 +331,6 @@ export const music2026: MusicWeek2026 = {
 		link: 'https://youtu.be/f_iCC1D0DT8?t=3213',
 		youtubeId: 'f_iCC1D0DT8',
 		startSeconds: 3213,
-		note: 'None other than Bieberchella. Pull into the drive-in, kill the engine, and press play.'
+		note: 'How could it not be? Especially this clip from Beauty and a Beat from Weekend 1.'
 	}
 };
