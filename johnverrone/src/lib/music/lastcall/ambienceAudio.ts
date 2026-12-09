@@ -18,6 +18,8 @@ export interface AmbienceAudioFrame {
 
 export interface AmbienceAudio {
 	unlock(): void;
+	suspend(): void;
+	resume(): void;
 	setVolume(v: number): void;
 	setMuted(m: boolean): void;
 	playIgnition(): void;
@@ -166,6 +168,16 @@ export function createAmbienceAudio(): AmbienceAudio {
 	return {
 		unlock() {
 			ensure();
+		},
+		suspend() {
+			if (ctx && ctx.state === 'running') {
+				ctx.suspend().catch(() => {});
+			}
+		},
+		resume() {
+			if (!disposed && ctx && ctx.state === 'suspended') {
+				ctx.resume().catch(() => {});
+			}
 		},
 		setVolume(v) {
 			volume = Math.max(0, Math.min(1, v));

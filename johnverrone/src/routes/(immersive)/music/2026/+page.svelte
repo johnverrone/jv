@@ -61,6 +61,8 @@
 	let rolling = $state(false);
 	let driveInExited = $state(false);
 	let hasUserGesture = $state(false);
+	let pageHidden = $state(false);
+	let hudHeight = $state(0);
 	let ytIframe: HTMLIFrameElement | undefined = $state();
 	let ytAutoStartMuted = $state(false);
 	let ytMuted = $state(false);
@@ -487,6 +489,7 @@
 		};
 
 		const onScroll = () => {
+			syncHudViewport();
 			// If the user dragged the scrollbar or used arrow/page keys during Cruise, hand control back cleanly
 			if (cruising && Math.abs(window.scrollY - cruiseY) > 18) {
 				stopCruise();
@@ -517,8 +520,37 @@
 		};
 
 		const onResize = () => {
+			syncHudViewport();
 			driveRef?.resize();
 			readScroll();
+		};
+
+		// Track exact visible viewport height so iOS Chrome's bottom toolbar never clips fixed bottom HUD elements
+		const syncHudViewport = () => {
+			const vv = window.visualViewport;
+			if (vv && vv.scale > 1.02) return;
+			const h = vv ? Math.min(window.innerHeight, vv.height) : window.innerHeight;
+			if (h > 0) hudHeight = Math.round(h);
+		};
+		syncHudViewport();
+
+		const pauseForBackground = () => {
+			pageHidden = true;
+			stopCruise();
+			mobileStereo?.pauseImmediate();
+			vo?.pause();
+			if (rolling && ytIframe) sendYtCommand('pauseVideo');
+			ambienceAudio?.suspend();
+		};
+
+		const onVisibility = () => {
+			if (document.hidden) {
+				pauseForBackground();
+			} else {
+				pageHidden = false;
+				ambienceAudio?.resume();
+				mobileStereo?.resumeFromBackground();
+			}
 		};
 
 		const onKey = (e: KeyboardEvent) => {
@@ -596,9 +628,12 @@
 		window.addEventListener('touchstart', onUserDriveIntent, { passive: true });
 		window.addEventListener('pointermove', onPointer, { passive: true });
 		window.addEventListener('resize', onResize);
+		window.visualViewport?.addEventListener('resize', syncHudViewport);
 		window.addEventListener('keydown', onKey);
 		window.addEventListener('message', onMessage);
 		window.addEventListener('click', onAnyClick, { passive: true });
+		document.addEventListener('visibilitychange', onVisibility);
+		window.addEventListener('pagehide', pauseForBackground);
 		return () => {
 			disposed = true;
 			stopCruise();
@@ -607,9 +642,12 @@
 			window.removeEventListener('touchstart', onUserDriveIntent);
 			window.removeEventListener('pointermove', onPointer);
 			window.removeEventListener('resize', onResize);
+			window.visualViewport?.removeEventListener('resize', syncHudViewport);
 			window.removeEventListener('keydown', onKey);
 			window.removeEventListener('message', onMessage);
 			window.removeEventListener('click', onAnyClick);
+			document.removeEventListener('visibilitychange', onVisibility);
+			window.removeEventListener('pagehide', pauseForBackground);
 			ambienceAudio?.dispose();
 			driveRef?.dispose();
 		};
@@ -634,7 +672,54 @@
 		<canvas bind:this={canvas} class="stage" aria-hidden="true"></canvas>
 		<div class="scroll-track" style:height={`${SEGMENTS * 115 + 100}vh`}></div>
 
-		<header class="topbar">
+		{#if show && showOnRoad && show.youtubeId && f.driveInMatrix}
+			<!-- YouTube player projected pixel-for-pixel inside the 3D Drive-In screen quad -->
+			<div
+				class="drivein-stage"
+				style:width={`${DRIVEIN_EMBED_W}px`}
+				style:height={`${DRIVEIN_EMBED_H}px`}
+				style:transform={f.driveInMatrix}
+				style:opacity={driveInOpacity}
+				style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
+			>
+				{#if rolling}
+					<iframe
+						bind:this={ytIframe}
+						onload={onYtLoad}
+						src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&mute=${ytAutoStartMuted ? 1 : 0}&rel=0&playsinline=1&enablejsapi=1${ytOrigin ? `&origin=${encodeURIComponent(ytOrigin)}` : ''}${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
+						title={`${show.title}: ${show.artist} at ${show.venue}`}
+						allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+						allowfullscreen
+					></iframe>
+				{:else}
+					<button
+						class="poster in-world"
+						onclick={() => {
+							hasUserGesture = true;
+							ytAutoStartMuted = globalMuted;
+							ytMuted = globalMuted;
+							rolling = true;
+							// Unlock mobile <audio> & arm Spotify silently so scrolling past Bieberchella auto-starts Mile 22
+							mobileStereo?.unlock();
+							stereo?.start();
+						}}
+						aria-label={`Play ${show.title}`}
+					>
+						<img
+							src={show.poster ?? `https://i.ytimg.com/vi/${show.youtubeId}/hqdefault.jpg`}
+							alt=""
+							loading="lazy"
+							onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+						/>
+						<span class="play" aria-hidden="true">▶</span>
+					</button>
+				{/if}
+			</div>
+		{/if}
+
+		<!-- Fixed visual-viewport HUD frame so iOS Chrome's bottom toolbar never cuts off bottom controls -->
+		<div class="hud-frame" style:--vvh={hudHeight ? `${hudHeight}px` : undefined}>
+			<header class="topbar">
 			<a href="/" class="mono back">← johnverrone</a>
 			<div class="mono dash">
 				<span class="clock">{clock}<small>AM</small></span>
@@ -832,7 +917,7 @@
 					uri={dialTrack ? trackUri(dialTrack) : null}
 					label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
 					startAt={dialTrack?.startSeconds ?? 0}
-					hold={stereoHeld}
+					hold={stereoHeld || pageHidden}
 					visible={stereoVisible}
 				/>
 			{/if}
@@ -871,51 +956,6 @@
 		</section>
 
 		{#if show && showOnRoad}
-			<!-- YouTube player projected pixel-for-pixel inside the 3D Drive-In screen quad -->
-			{#if show.youtubeId && f.driveInMatrix}
-				<div
-					class="drivein-stage"
-					style:width={`${DRIVEIN_EMBED_W}px`}
-					style:height={`${DRIVEIN_EMBED_H}px`}
-					style:transform={f.driveInMatrix}
-					style:opacity={driveInOpacity}
-					style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
-				>
-					{#if rolling}
-						<iframe
-							bind:this={ytIframe}
-							onload={onYtLoad}
-							src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&mute=${ytAutoStartMuted ? 1 : 0}&rel=0&playsinline=1&enablejsapi=1${ytOrigin ? `&origin=${encodeURIComponent(ytOrigin)}` : ''}${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
-							title={`${show.title}: ${show.artist} at ${show.venue}`}
-							allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-							allowfullscreen
-						></iframe>
-					{:else}
-						<button
-							class="poster in-world"
-							onclick={() => {
-								hasUserGesture = true;
-								ytAutoStartMuted = globalMuted;
-								ytMuted = globalMuted;
-								rolling = true;
-								// Unlock mobile <audio> & arm Spotify silently so scrolling past Bieberchella auto-starts Mile 22
-								mobileStereo?.unlock();
-								stereo?.start();
-							}}
-							aria-label={`Play ${show.title}`}
-						>
-							<img
-								src={show.poster ?? `https://i.ytimg.com/vi/${show.youtubeId}/hqdefault.jpg`}
-								alt=""
-								loading="lazy"
-								onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
-							/>
-							<span class="play" aria-hidden="true">▶</span>
-						</button>
-					{/if}
-				</div>
-			{/if}
-
 			<!-- Compact caption bar tucked cleanly below the 3D Drive-In screen -->
 			<aside
 				class="drivein-bar"
@@ -977,6 +1017,7 @@
 				</div>
 			</div>
 		</section>
+		</div>
 
 		<BarTab
 			open={tabOpen}
@@ -1099,8 +1140,20 @@
 		pointer-events: none;
 	}
 
-	.topbar {
+	.hud-frame {
 		position: fixed;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 100vh;
+		height: 100dvh;
+		height: var(--vvh, 100dvh);
+		pointer-events: none;
+		z-index: 5;
+	}
+
+	.topbar {
+		position: absolute;
 		top: 0;
 		left: 0;
 		right: 0;
@@ -1180,7 +1233,7 @@
 
 	/* Audio mixer popover (Global mute + Music + Road/Rain SFX) */
 	.audio-pop {
-		position: fixed;
+		position: absolute;
 		top: calc(54px + env(safe-area-inset-top, 0px));
 		right: clamp(14px, 3vw, 32px);
 		width: min(276px, calc(100vw - 28px));
@@ -1191,6 +1244,7 @@
 		border: 1px solid rgb(255 177 59 / 0.42);
 		box-shadow: 0 14px 36px rgb(0 0 0 / 0.68);
 		z-index: 9;
+		pointer-events: auto;
 	}
 	.audio-head {
 		display: flex;
@@ -1250,7 +1304,7 @@
 
 	/* Interactive top-to-bottom road map pointing toward upcoming stops */
 	.road-map {
-		position: fixed;
+		position: absolute;
 		right: clamp(8px, 1.4vw, 18px);
 		top: calc(68px + env(safe-area-inset-top, 0px));
 		bottom: calc(92px + env(safe-area-inset-bottom, 0px));
@@ -1392,7 +1446,7 @@
 
 	/* Unified bottom dock: desktop places player bottom-left + Cruise bottom-right; mobile stacks Cruise above player */
 	.bottom-dock {
-		position: fixed;
+		position: absolute;
 		left: clamp(16px, 4vw, 56px);
 		right: clamp(16px, 4vw, 56px);
 		bottom: calc(clamp(16px, 4vh, 40px) + env(safe-area-inset-bottom, 0px));
@@ -1461,11 +1515,11 @@
 
 	/* intro with contrast scrim so copy pops over the warm bar windows */
 	.intro {
-		position: fixed;
+		position: absolute;
 		left: clamp(14px, 6vw, 96px);
 		bottom: calc(clamp(18px, 5vh, 60px) + env(safe-area-inset-bottom, 0px));
 		max-width: min(560px, calc(100vw - 28px));
-		max-height: calc(100svh - 74px);
+		max-height: calc(100% - 74px);
 		padding: 16px 20px;
 		border-radius: 16px;
 		background: radial-gradient(
@@ -1588,7 +1642,7 @@
 
 	/* outro with atmospheric dark-mauve scrim so text reads cleanly over the sunrise glare */
 	.outro {
-		position: fixed;
+		position: absolute;
 		inset: auto 0 calc(clamp(32px, 10vh, 110px) + env(safe-area-inset-bottom, 0px)) 0;
 		display: flex;
 		justify-content: center;
@@ -1740,7 +1794,7 @@
 
 	/* Compact bottom caption bar beneath the 3D Drive-In screen */
 	.drivein-bar {
-		position: fixed;
+		position: absolute;
 		left: 50%;
 		bottom: calc(clamp(16px, 3.5vh, 34px) + env(safe-area-inset-bottom, 0px));
 		translate: -50% 0;
@@ -1972,7 +2026,7 @@
 			gap: 6px;
 			font-size: 0.74rem;
 		}
-		.dash .mph {
+		.dash .clock {
 			display: none;
 		}
 		.top-pill {

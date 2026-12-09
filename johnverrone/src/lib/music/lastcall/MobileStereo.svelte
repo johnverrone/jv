@@ -65,6 +65,7 @@
 	let progress = $state(0);
 	let fadeRaf = 0;
 	let playSeq = 0;
+	let resumeAfterBackground = false;
 
 	const getDecks = (): [HTMLAudioElement | undefined, HTMLAudioElement | undefined] => [
 		deckA,
@@ -180,9 +181,10 @@
 
 	function pauseAll(smooth = false) {
 		cancelFade();
+		const allowSmooth = smooth && (typeof document === 'undefined' || !document.hidden);
 		for (const el of getDecks()) {
 			if (!el || el.paused) continue;
-			if (smooth && supportsVolumeFade(el)) {
+			if (allowSmooth && supportsVolumeFade(el)) {
 				const target = el;
 				fadeDeck(target, target.volume, 0, HOLD_FADE_MS, () => {
 					target.pause();
@@ -192,6 +194,23 @@
 				el.pause();
 				setVol(el, targetGain());
 			}
+		}
+	}
+
+	/** Immediately silence both decks when the browser/tab is backgrounded (no rAF delay). */
+	export function pauseImmediate() {
+		const wasPlaying = getDecks().some((el) => el && !el.paused && el.src !== SILENT_WAV);
+		if (wasPlaying) resumeAfterBackground = true;
+		playSeq++;
+		pauseAll(false);
+	}
+
+	/** Gently resume music when returning to the tab if it was playing before backgrounding. */
+	export function resumeFromBackground() {
+		if (!resumeAfterBackground) return;
+		resumeAfterBackground = false;
+		if (!hold && listening && previewUrl) {
+			crossfadeTo(previewUrl);
 		}
 	}
 
@@ -382,7 +401,9 @@
 			return;
 		}
 		const t = setTimeout(() => {
-			if (!hold) crossfadeTo(next);
+			if (!hold && (typeof document === 'undefined' || !document.hidden)) {
+				crossfadeTo(next);
+			}
 		}, SETTLE_MS);
 		return () => clearTimeout(t);
 	});

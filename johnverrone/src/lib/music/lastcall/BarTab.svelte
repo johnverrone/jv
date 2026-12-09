@@ -144,7 +144,11 @@
 <style>
 	.backdrop {
 		position: fixed;
-		inset: 0;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 100vh;
+		height: 100dvh;
 		z-index: 20;
 		background: rgb(4 3 10 / 0.72);
 		backdrop-filter: blur(8px);
