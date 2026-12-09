@@ -1,17 +1,21 @@
 /**
- * Server-side 30s audio preview resolver for mobile autoplay.
+ * Server-side 30s audio preview resolver for seamless autoplay across mobile & web.
  *
  * iOS WebKit blocks programmatic `loadUri() → play()` inside cross-origin Spotify
  * iframes during scroll/Cruise. Fetching official 30-second previews from the
- * Apple iTunes Search API (with Deezer public search fallback) lets mobile play
- * through a single same-origin unlocked `<audio>` element with zero tap friction.
+ * Apple iTunes Search API (with Deezer public search fallback) lets the custom
+ * dual-deck `<audio>` player run with zero tap friction.
  *
- * Results are cached in Cloudflare's edge cache (and in-memory in dev) for 6h.
+ * Results are cached in Cloudflare's edge cache (and in-memory in dev).
+ * Negative (`null`) lookups are never edge-cached so transient upstream blips
+ * recover quickly.
  */
 
 const ITUNES_TTL = 6 * 60 * 60;
 /** Deezer preview URLs carry a short-lived signed `hdnea=exp=` token (~15m). */
-const DEEZER_TTL = 8 * 60;
+const DEEZER_TTL = 4 * 60;
+/** Brief in-memory negative TTL so transient failures don't silence a track for hours. */
+const NEGATIVE_TTL = 45;
 const TIMEOUT_MS = 3500;
 
 const edgeCache = (): Cache | undefined =>
@@ -19,10 +23,17 @@ const edgeCache = (): Cache | undefined =>
 		? (caches as unknown as { default: Cache }).default
 		: undefined;
 
-/** Dev in-memory cache so reloads don't re-hit iTunes/Deezer. */
+/** Dev/isolate in-memory cache so reloads don't re-hit iTunes/Deezer. */
 const memCache = new Map<string, { url: string | null; expiresAt: number }>();
+/** Deduplicates concurrent lookups for the same track on a cold isolate. */
+const inFlight = new Map<string, Promise<string | null>>();
 
-const norm = (s: string) =>
+export function resetPreviewCache() {
+	memCache.clear();
+	inFlight.clear();
+}
+
+export const norm = (s: string) =>
 	s
 		.toLowerCase()
 		.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
@@ -31,7 +42,7 @@ const norm = (s: string) =>
 
 const tokens = (s: string) => new Set(norm(s).split(' ').filter(Boolean));
 
-function overlapScore(a: string, b: string): number {
+export function overlapScore(a: string, b: string): number {
 	const na = norm(a);
 	const nb = norm(b);
 	if (!na || !nb) return 0;
@@ -45,7 +56,11 @@ function overlapScore(a: string, b: string): number {
 }
 
 /** Reject karaoke / instrumental / tribute covers unless the original asks for them. */
-function isSuspiciousCover(candidateTitle: string, candidateArtist: string, wantTitle: string): boolean {
+export function isSuspiciousCover(
+	candidateTitle: string,
+	candidateArtist: string,
+	wantTitle: string
+): boolean {
 	const hay = `${candidateTitle} ${candidateArtist}`.toLowerCase();
 	const want = wantTitle.toLowerCase();
 	for (const bad of ['karaoke', 'tribute', 'lullaby', '8-bit', 'piano version', 'ringtone']) {
@@ -54,11 +69,28 @@ function isSuspiciousCover(candidateTitle: string, candidateArtist: string, want
 	return false;
 }
 
-async function fetchJson<T>(url: string): Promise<T | null> {
+/** Defense-in-depth: only accept strict HTTPS preview stream URLs. */
+export function sanitizePreviewUrl(raw: string | undefined | null): string | null {
+	if (!raw) return null;
+	try {
+		const u = new URL(raw);
+		return u.protocol === 'https:' ? u.toString() : null;
+	} catch {
+		return null;
+	}
+}
+
+export interface PreviewDeps {
+	fetch?: typeof fetch;
+	cache?: Cache | null;
+	now?: () => number;
+}
+
+async function fetchJson<T>(url: string, doFetch: typeof fetch): Promise<T | null> {
 	const ctrl = new AbortController();
 	const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
 	try {
-		const res = await fetch(url, { signal: ctrl.signal });
+		const res = await doFetch(url, { signal: ctrl.signal });
 		if (!res.ok) return null;
 		return (await res.json()) as T;
 	} catch {
@@ -74,24 +106,30 @@ interface ITunesResult {
 	previewUrl?: string;
 }
 
-async function lookupItunes(title: string, artists: string[]): Promise<string | null> {
+async function lookupItunes(
+	title: string,
+	artists: string[],
+	doFetch: typeof fetch
+): Promise<string | null> {
 	const primaryArtist = artists[0] ?? '';
 	const term = `${title} ${primaryArtist}`.trim();
 	const data = await fetchJson<{ results?: ITunesResult[] }>(
-		`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=8&country=US`
+		`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=8&country=US`,
+		doFetch
 	);
 	const items = data?.results ?? [];
 	let bestUrl: string | null = null;
 	let bestScore = 0;
 	for (const item of items) {
-		if (!item.previewUrl || !item.trackName || !item.artistName) continue;
+		const safeUrl = sanitizePreviewUrl(item.previewUrl);
+		if (!safeUrl || !item.trackName || !item.artistName) continue;
 		if (isSuspiciousCover(item.trackName, item.artistName, title)) continue;
 		const titleScore = overlapScore(item.trackName, title);
 		const artistScore = Math.max(...artists.map((a) => overlapScore(item.artistName!, a)), 0);
 		const score = titleScore * 0.65 + artistScore * 0.35;
 		if (titleScore >= 0.45 && artistScore >= 0.35 && score > bestScore) {
 			bestScore = score;
-			bestUrl = item.previewUrl;
+			bestUrl = safeUrl;
 		}
 	}
 	return bestUrl;
@@ -104,11 +142,16 @@ interface DeezerResult {
 	preview?: string;
 }
 
-async function lookupDeezer(title: string, artists: string[]): Promise<string | null> {
+async function lookupDeezer(
+	title: string,
+	artists: string[],
+	doFetch: typeof fetch
+): Promise<string | null> {
 	const primaryArtist = artists[0] ?? '';
 	const q = `${title} ${primaryArtist}`.trim();
 	const data = await fetchJson<{ data?: DeezerResult[] }>(
-		`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=6`
+		`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=6`,
+		doFetch
 	);
 	const items = data?.data ?? [];
 	let bestUrl: string | null = null;
@@ -116,14 +159,15 @@ async function lookupDeezer(title: string, artists: string[]): Promise<string | 
 	for (const item of items) {
 		const candTitle = item.title_short || item.title || '';
 		const candArtist = item.artist?.name || '';
-		if (!item.preview || !candTitle || !candArtist) continue;
+		const safeUrl = sanitizePreviewUrl(item.preview);
+		if (!safeUrl || !candTitle || !candArtist) continue;
 		if (isSuspiciousCover(candTitle, candArtist, title)) continue;
 		const titleScore = overlapScore(candTitle, title);
 		const artistScore = Math.max(...artists.map((a) => overlapScore(candArtist, a)), 0);
 		const score = titleScore * 0.65 + artistScore * 0.35;
 		if (titleScore >= 0.45 && artistScore >= 0.35 && score > bestScore) {
 			bestScore = score;
-			bestUrl = item.preview;
+			bestUrl = safeUrl;
 		}
 	}
 	return bestUrl;
@@ -136,57 +180,98 @@ export interface PreviewQuery {
 	overrideUrl?: string;
 }
 
-async function resolveOne(q: PreviewQuery): Promise<string | null> {
-	if (q.overrideUrl) return q.overrideUrl;
+/** Resolve one track's 30s preview URL; pass `fresh = true` to bypass cached entries (e.g. expired Deezer token). */
+export async function resolvePreview(
+	q: PreviewQuery,
+	opts: PreviewDeps & { fresh?: boolean } = {}
+): Promise<string | null> {
+	const override = sanitizePreviewUrl(q.overrideUrl);
+	if (override) return override;
+
+	const doFetch = opts.fetch ?? fetch;
+	const nowFn = opts.now ?? Date.now;
+	const cache = 'cache' in opts ? (opts.cache ?? undefined) : edgeCache();
 	const cacheId = `${norm(q.title)}::${norm(q.artists[0] ?? '')}`;
-	const now = Date.now();
-	const mem = memCache.get(cacheId);
-	if (mem && mem.expiresAt > now) return mem.url;
+	const now = nowFn();
 
-	const cache = edgeCache();
-	const cacheKey = new Request(`https://preview-cache.johnverrone.com/v1/${encodeURIComponent(cacheId)}`);
-	try {
-		const hit = await cache?.match(cacheKey);
-		if (hit) {
-			const body = (await hit.json()) as { url: string | null };
-			const hitTtl = body.url && body.url.includes('hdnea=') ? DEEZER_TTL : ITUNES_TTL;
-			memCache.set(cacheId, { url: body.url, expiresAt: now + hitTtl * 1000 });
-			return body.url;
-		}
-	} catch {
-		// ignore edge cache read error
+	if (!opts.fresh) {
+		const mem = memCache.get(cacheId);
+		if (mem && mem.expiresAt > now) return mem.url;
 	}
 
-	const url = (await lookupItunes(q.title, q.artists)) ?? (await lookupDeezer(q.title, q.artists));
-	const ttl = url && url.includes('hdnea=') ? DEEZER_TTL : ITUNES_TTL;
-	memCache.set(cacheId, { url, expiresAt: now + ttl * 1000 });
-	try {
-		await cache?.put(
-			cacheKey,
-			new Response(JSON.stringify({ url }), {
-				headers: {
-					'Content-Type': 'application/json',
-					'Cache-Control': `public, max-age=${ttl}`
-				}
-			})
+	const inflightKey = opts.fresh ? `fresh:${cacheId}` : cacheId;
+	const existing = inFlight.get(inflightKey);
+	if (existing) return existing;
+
+	const work = (async () => {
+		const cacheKey = new Request(
+			`https://preview-cache.johnverrone.com/v1/${encodeURIComponent(cacheId)}`
 		);
-	} catch {
-		// ignore edge cache write error
+		if (!opts.fresh) {
+			try {
+				const hit = await cache?.match(cacheKey);
+				if (hit) {
+					const body = (await hit.json()) as { url: string | null };
+					const safeHit = sanitizePreviewUrl(body.url);
+					if (safeHit) {
+						const hitTtl = safeHit.includes('hdnea=') ? DEEZER_TTL : ITUNES_TTL;
+						memCache.set(cacheId, { url: safeHit, expiresAt: now + hitTtl * 1000 });
+						return safeHit;
+					}
+				}
+			} catch {
+				// ignore edge cache read error
+			}
+		}
+
+		const url =
+			(await lookupItunes(q.title, q.artists, doFetch)) ??
+			(await lookupDeezer(q.title, q.artists, doFetch));
+
+		if (!url) {
+			// Short in-memory negative TTL only — never poison Cloudflare's edge cache with null
+			memCache.set(cacheId, { url: null, expiresAt: nowFn() + NEGATIVE_TTL * 1000 });
+			return null;
+		}
+
+		const ttl = url.includes('hdnea=') ? DEEZER_TTL : ITUNES_TTL;
+		memCache.set(cacheId, { url, expiresAt: nowFn() + ttl * 1000 });
+		try {
+			await cache?.put(
+				cacheKey,
+				new Response(JSON.stringify({ url }), {
+					headers: {
+						'Content-Type': 'application/json',
+						'Cache-Control': `public, max-age=${ttl}`
+					}
+				})
+			);
+		} catch {
+			// ignore edge cache write error
+		}
+		return url;
+	})();
+
+	inFlight.set(inflightKey, work);
+	try {
+		return await work;
+	} finally {
+		inFlight.delete(inflightKey);
 	}
-	return url;
 }
 
 /** Resolve official 30s preview URLs for a list of tracks with bounded concurrency. */
 export async function resolvePreviews(
 	queries: PreviewQuery[],
-	concurrency = 5
+	concurrency = 5,
+	deps: PreviewDeps = {}
 ): Promise<Record<number, string>> {
 	const out: Record<number, string> = {};
 	const queue = [...queries];
 	await Promise.all(
 		Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
 			for (let item = queue.shift(); item; item = queue.shift()) {
-				const url = await resolveOne(item);
+				const url = await resolvePreview(item, deps);
 				if (url) out[item.rank] = url;
 			}
 		})

@@ -116,12 +116,15 @@ interface Sign {
 	seed: number;
 }
 
-const DARK = new THREE.MeshBasicMaterial({ color: 0x060609 });
-
 /* Billboard rigging: catwalk, gooseneck lamps, light cones and the warm wash they throw. */
 const LAMP_WARM = new THREE.Color(1.0, 0.84, 0.62);
-const texCache = new Map<string, THREE.Texture>();
-function washTexture(n: number) {
+
+interface SignResources {
+	dark: THREE.MeshBasicMaterial;
+	texCache: Map<string, THREE.Texture>;
+}
+
+function washTexture(texCache: Map<string, THREE.Texture>, n: number) {
 	const key = `wash${n}`;
 	if (texCache.has(key)) return texCache.get(key)!;
 	const c = document.createElement('canvas');
@@ -150,7 +153,7 @@ function washTexture(n: number) {
 	texCache.set(key, t);
 	return t;
 }
-function beamTexture() {
+function beamTexture(texCache: Map<string, THREE.Texture>) {
 	if (texCache.has('beam')) return texCache.get('beam')!;
 	const c = document.createElement('canvas');
 	c.width = 4;
@@ -182,7 +185,8 @@ function rigSign(
 	W: number,
 	H: number,
 	lift: number,
-	n: number
+	n: number,
+	res: SignResources
 ) {
 	const top = lift + H;
 	const steel: THREE.BufferGeometry[] = [];
@@ -220,17 +224,17 @@ function rigSign(
 		);
 	}
 
-	group.add(new THREE.Mesh(mergeGeometries(steel)!, DARK));
+	group.add(new THREE.Mesh(mergeGeometries(steel)!, res.dark));
 
 	const headMat = new THREE.MeshBasicMaterial({ color: LAMP_WARM.clone(), toneMapped: false });
 	group.add(new THREE.Mesh(mergeGeometries(heads)!, headMat));
 	parts.push({ mat: headMat, base: LAMP_WARM.clone(), gain: 1.7 });
 
-	const coneMat = additive(beamTexture());
+	const coneMat = additive(beamTexture(res.texCache));
 	group.add(new THREE.Mesh(mergeGeometries(cones)!, coneMat));
 	parts.push({ mat: coneMat, base: LAMP_WARM.clone(), gain: 0.055 });
 
-	const washMat = additive(washTexture(n));
+	const washMat = additive(washTexture(res.texCache, n));
 	washMat.side = THREE.FrontSide;
 	const wash = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.1, H - 0.1), washMat);
 	wash.position.set(0, lift + H / 2, 0.16);
@@ -240,7 +244,13 @@ function rigSign(
 
 type SignStyle = 'classic' | 'motel' | 'rooftop' | 'gantry';
 
-function buildSign(track: Track, index: number, finale: boolean, z: number): Sign {
+function buildSign(
+	track: Track,
+	index: number,
+	finale: boolean,
+	z: number,
+	res: SignResources
+): Sign {
 	const side = finale ? 0 : index % 2 === 0 ? 1 : -1;
 	const style: SignStyle = finale
 		? 'gantry'
@@ -283,7 +293,7 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 		}
 		truss.push(new THREE.BoxGeometry(W + 4.4, 0.32, 0.35).translate(0, lift + H + 0.4, -0.3));
 		truss.push(new THREE.BoxGeometry(W + 4.4, 0.2, 0.22).translate(0, lift - 0.35, -0.3));
-		group.add(new THREE.Mesh(mergeGeometries(truss)!, DARK));
+		group.add(new THREE.Mesh(mergeGeometries(truss)!, res.dark));
 		// Twin amber highway beacons flanking the #1 gantry
 		const beaconMat = new THREE.MeshBasicMaterial({
 			color: new THREE.Color(1, 0.68, 0.2),
@@ -302,7 +312,7 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 			new THREE.BoxGeometry(W * 0.62, 0.65, 0.32).translate(0, lift + H + 0.32, -0.02),
 			new THREE.BoxGeometry(W * 0.34, 0.42, 0.32).translate(0, lift + H + 0.84, -0.02)
 		])!;
-		group.add(new THREE.Mesh(pylon, DARK));
+		group.add(new THREE.Mesh(pylon, res.dark));
 		const bulbGeos: THREE.BufferGeometry[] = [];
 		const bulbCount = 11;
 		for (let b = 0; b < bulbCount; b++) {
@@ -318,7 +328,7 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 			new THREE.BoxGeometry(W + 1.4, lift - 0.2, 4.4).translate(0, (lift - 0.2) / 2, -2.0),
 			new THREE.BoxGeometry(W + 1.8, 0.26, 4.7).translate(0, lift - 0.1, -2.0)
 		])!;
-		group.add(new THREE.Mesh(bldg, DARK));
+		group.add(new THREE.Mesh(bldg, res.dark));
 		const winGeos: THREE.BufferGeometry[] = [];
 		for (const wx of [-W * 0.3, 0, W * 0.3]) {
 			winGeos.push(new THREE.PlaneGeometry(1.9, 0.95).translate(wx, 1.55, 0.24));
@@ -333,7 +343,7 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 		const poleX = W / 2 - 1.4;
 		const poleGeo = new THREE.CylinderGeometry(0.12, 0.14, lift, 8);
 		for (const s of [-1, 1]) {
-			const pole = new THREE.Mesh(poleGeo, DARK);
+			const pole = new THREE.Mesh(poleGeo, res.dark);
 			pole.position.set(s * poleX, lift / 2, -0.2);
 			group.add(pole);
 		}
@@ -376,9 +386,10 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 	const textW = textR - textL;
 	const textX = (textL + textR) / 2;
 
-	// mile plate (crisp, below bloom blow-out)
+	// mile plate (shared texture with the roadside milepost — saves 22 canvas textures)
+	const mileTex = mileMarkerTexture(track.rank);
 	const plateMat = new THREE.MeshBasicMaterial({
-		map: mileMarkerTexture(track.rank),
+		map: mileTex,
 		color: new THREE.Color(0.86, 0.86, 0.86),
 		toneMapped: false
 	});
@@ -438,7 +449,7 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 	group.add(drink.mesh);
 	parts.push({ mat: drink.mat, base: glassColor.clone(), gain: 0.9 });
 
-	rigSign(group, parts, W, H, lift, finale ? 4 : 3);
+	rigSign(group, parts, W, H, lift, finale ? 4 : 3, res);
 
 	const at = along(z, finale ? 0 : side * 11);
 	group.position.set(at.x, 0, at.z);
@@ -446,14 +457,14 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 
 	// mile marker on the shoulder before the sign
 	const mmat = new THREE.MeshBasicMaterial({
-		map: mileMarkerTexture(track.rank),
+		map: mileTex,
 		color: 0x333333,
 		toneMapped: false
 	});
 	const marker = new THREE.Group();
 	const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 1.1), mmat);
 	plate.position.y = 1.35;
-	const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, 0.06), DARK);
+	const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, 0.06), res.dark);
 	post.position.y = 0.5;
 	marker.add(plate, post);
 	const mside = side === 0 ? 1 : side;
@@ -517,6 +528,9 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	camera.rotation.order = 'YXZ';
 
 	const glow = glowTexture();
+	// Per-instance shared resources so navigating away & back never touches disposed GPU objects
+	const DARK = new THREE.MeshBasicMaterial({ color: 0x060609 });
+	const signRes: SignResources = { dark: DARK, texCache: new Map() };
 
 	/* sky */
 	const skyMat = new THREE.ShaderMaterial({
@@ -538,7 +552,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			: null;
 
 	/* signs (countdown order, last one is #1 and gets the overhead gantry) */
-	const signs = opts.tracks.map((t, i) => buildSign(t, i, i === N - 1, signZ(i)));
+	const signs = opts.tracks.map((t, i) => buildSign(t, i, i === N - 1, signZ(i), signRes));
 	for (const s of signs) {
 		scene.add(s.group);
 		scene.add(s.markerObj);
@@ -862,7 +876,8 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	const rain = new ShaderPass(rainShader);
 	rain.uniforms.uRes.value = new THREE.Vector2();
 	composer.addPass(rain);
-	composer.addPass(new OutputPass());
+	const outputPass = new OutputPass();
+	composer.addPass(outputPass);
 	const grade = new ShaderPass(gradeShader);
 	grade.uniforms.uRes.value = new THREE.Vector2();
 	composer.addPass(grade);
@@ -908,6 +923,9 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	let wiperCleared = 0;
 	const moodColor = new THREE.Color(0xff2e88);
 	const targetMood = new THREE.Color(0xff2e88);
+	// Scratch objects reused every frame to keep GC quiet at 60fps
+	const fogScratch = new THREE.Color();
+	const tmpCorner = new THREE.Vector3();
 
 	function power(s: { onAt: number | null; seed: number }, t: number) {
 		if (s.onAt === null) return 0;
@@ -1053,8 +1071,10 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 
 		// dawn + mood-reactive atmosphere
 		const dawn = smoothstep(FINALE_STOP - 0.25, FINALE_STOP + 0.95, u);
-		const moodFog = NIGHT_FOG.clone().lerp(moodColor, 0.065 * focus * (1 - dawn));
-		const fogC = moodFog.lerp(DAWN_FOG, dawn);
+		const fogC = fogScratch
+			.copy(NIGHT_FOG)
+			.lerp(moodColor, 0.065 * focus * (1 - dawn))
+			.lerp(DAWN_FOG, dawn);
 		(scene.fog as THREE.FogExp2).color.copy(fogC);
 		(scene.fog as THREE.FogExp2).density = lerp(0.0095, 0.0055, dawn);
 		skyMat.uniforms.uDawn.value = dawn;
@@ -1140,14 +1160,13 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			const ch = canvas.clientHeight || window.innerHeight;
 			const pts: ScreenPoint[] = [];
 			let valid = true;
-			const tmp = new THREE.Vector3();
 			for (const corner of driveIn.corners) {
-				tmp.copy(corner).project(camera);
-				if (tmp.z < -1 || tmp.z > 1) {
+				tmpCorner.copy(corner).project(camera);
+				if (tmpCorner.z < -1 || tmpCorner.z > 1) {
 					valid = false;
 					break;
 				}
-				pts.push([(tmp.x * 0.5 + 0.5) * cw, (-tmp.y * 0.5 + 0.5) * ch]);
+				pts.push([(tmpCorner.x * 0.5 + 0.5) * cw, (-tmpCorner.y * 0.5 + 0.5) * ch]);
 			}
 			if (valid && pts.length === 4) {
 				driveInMatrix = quadToMatrix3d(
@@ -1202,7 +1221,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			target = Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : 0;
 		},
 		setPointer(x, y) {
-			pointer = new THREE.Vector2(x, y);
+			pointer.set(x, y);
 		},
 		triggerIgnition() {
 			if (ignitionAt === null) {
@@ -1213,19 +1232,44 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		dispose() {
 			cancelAnimationFrame(raf);
 			document.removeEventListener('visibilitychange', onVisibility);
+			const disposedGeos = new Set<THREE.BufferGeometry>();
+			const disposedMats = new Set<THREE.Material>();
+			const disposedTexs = new Set<THREE.Texture>();
 			scene.traverse((o) => {
 				const mesh = o as THREE.Mesh;
-				mesh.geometry?.dispose();
+				if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+					disposedGeos.add(mesh.geometry);
+					mesh.geometry.dispose();
+				}
 				const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
 				const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
 				for (const mm of mats) {
-					(mm as THREE.MeshBasicMaterial).map?.dispose();
+					if (disposedMats.has(mm)) continue;
+					disposedMats.add(mm);
+					const map = (mm as THREE.MeshBasicMaterial).map;
+					if (map && !disposedTexs.has(map)) {
+						disposedTexs.add(map);
+						map.dispose();
+					}
 					mm.dispose();
 				}
 			});
+			for (const tex of signRes.texCache.values()) {
+				if (!disposedTexs.has(tex)) {
+					disposedTexs.add(tex);
+					tex.dispose();
+				}
+			}
+			signRes.texCache.clear();
+			if (!disposedTexs.has(glow)) glow.dispose();
+			if (!disposedMats.has(DARK)) DARK.dispose();
 			road.dispose();
 			world.dispose();
 			ambience.dispose();
+			bloom.dispose();
+			rain.dispose();
+			outputPass.dispose();
+			grade.dispose();
 			composer.dispose();
 			rt.dispose();
 			renderer.dispose();

@@ -375,11 +375,8 @@
 
 <style>
 	.stereo {
-		position: fixed;
-		left: clamp(16px, 4vw, 56px);
-		bottom: clamp(16px, 4vh, 40px);
-		width: min(380px, calc(100vw - 32px));
-		z-index: 4;
+		width: min(380px, 100%);
+		pointer-events: auto;
 		transition:
 			opacity 0.5s,
 			transform 0.5s,
@@ -424,10 +421,8 @@
 	}
 	@media (max-width: 640px) {
 		.stereo {
-			left: 12px;
-			right: 12px;
-			bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-			width: auto;
+			width: 100%;
+			max-width: 440px;
 		}
 		.player :global(iframe) {
 			height: 80px;

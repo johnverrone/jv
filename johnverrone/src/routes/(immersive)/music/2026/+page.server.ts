@@ -49,7 +49,7 @@ export const load: PageServerLoad = async ({ setHeaders }) => {
 		})
 	);
 
-	// The HTML is public; let the edge reuse it briefly. Metadata is cached upstream.
-	setHeaders({ 'cache-control': 'public, max-age=300' });
+	// Keep HTML cache short (2m) so short-lived Deezer preview tokens never expire mid-drive.
+	setHeaders({ 'cache-control': 'public, max-age=120' });
 	return { spotify, previews };
 };

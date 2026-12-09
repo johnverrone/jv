@@ -27,10 +27,25 @@
 	}: Props = $props();
 
 	let sortOrder = $state<'countdown' | 'top'>('top');
+	let closeBtn: HTMLButtonElement | undefined = $state();
+	let previousFocus: HTMLElement | null = null;
 	const ordered = $derived(
 		sortOrder === 'top' ? [...tracks].sort((a, b) => a.rank - b.rank) : tracks
 	);
 	const roadIndexOf = (rank: number) => tracks.findIndex((t) => t.rank === rank);
+
+	// Move focus into the dialog on open and restore it cleanly on close
+	$effect(() => {
+		if (open) {
+			previousFocus =
+				document.activeElement instanceof HTMLElement ? document.activeElement : null;
+			queueMicrotask(() => closeBtn?.focus());
+		} else if (previousFocus) {
+			const el = previousFocus;
+			previousFocus = null;
+			el.focus();
+		}
+	});
 </script>
 
 {#if open}
@@ -48,7 +63,13 @@
 					<p class="mono sub">FULL LIST · {tracks.length} SONGS</p>
 					<h2>Music Week 2026</h2>
 				</div>
-				<button class="mono close" type="button" onclick={onClose} aria-label="Close full list">
+				<button
+					bind:this={closeBtn}
+					class="mono close"
+					type="button"
+					onclick={onClose}
+					aria-label="Close full list"
+				>
 					✕
 				</button>
 			</header>

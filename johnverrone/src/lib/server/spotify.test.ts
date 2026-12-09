@@ -238,6 +238,27 @@ describe('spotify client', () => {
 		expect(f.calls).toHaveLength(2);
 	});
 
+	it('deduplicates concurrent token requests on a cold start', async () => {
+		const other = '4uLU6hMCjMI75M1A2tKUQC';
+		let tokenCalls = 0;
+		const fn = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes('/api/token')) {
+				tokenCalls++;
+				await new Promise((r) => setTimeout(r, 15));
+				return tokenOk();
+			}
+			const id = url.split('/').pop()!;
+			return json(200, { ...trackBody, id, uri: `spotify:track:${id}` });
+		}) as typeof fetch;
+		const out = await createSpotify(creds, { fetch: fn, sleep, cache: undefined }).tracks(
+			[ID, other],
+			3
+		);
+		expect(tokenCalls).toBe(1);
+		expect(out.size).toBe(2);
+	});
+
 	it('refuses to start without credentials', () => {
 		expect(() => createSpotify({})).toThrow(SpotifyError);
 	});

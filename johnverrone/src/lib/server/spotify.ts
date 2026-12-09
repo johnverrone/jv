@@ -52,6 +52,7 @@ const edgeCache = (): Cache | undefined =>
 		: undefined;
 
 let shared: { token: string; expiresAt: number } | null = null;
+let inFlightToken: Promise<string> | null = null;
 /** In-memory track cache (used when deps.cache isn't explicitly overridden, e.g. local Vite dev). */
 const memMeta = new Map<string, { meta: SpotifyTrackMeta; expiresAt: number }>();
 let rateLimitedUntil = 0;
@@ -59,6 +60,7 @@ let rateLimitedUntil = 0;
 /** Exposed for tests. */
 export function resetSpotifyToken() {
 	shared = null;
+	inFlightToken = null;
 	memMeta.clear();
 	rateLimitedUntil = 0;
 }
@@ -138,24 +140,33 @@ export function createSpotify(env: SpotifyCreds, deps: SpotifyDeps = {}) {
 
 	async function token(force = false): Promise<string> {
 		if (!force && shared && shared.expiresAt > now()) return shared.token;
-		const res = await withRetry(() =>
-			doFetch(TOKEN_URL, {
-				method: 'POST',
-				headers: {
-					Authorization: `Basic ${basic}`,
-					'Content-Type': 'application/x-www-form-urlencoded'
-				},
-				body: 'grant_type=client_credentials'
-			})
-		);
-		if (!res.ok) {
-			// 400 invalid_client is a bad ID/secret. Retrying won't help.
-			throw new SpotifyError(res.status, `token: ${await errorMessage(res)}`);
+		if (!force && inFlightToken) return inFlightToken;
+		const req = (async () => {
+			const res = await withRetry(() =>
+				doFetch(TOKEN_URL, {
+					method: 'POST',
+					headers: {
+						Authorization: `Basic ${basic}`,
+						'Content-Type': 'application/x-www-form-urlencoded'
+					},
+					body: 'grant_type=client_credentials'
+				})
+			);
+			if (!res.ok) {
+				// 400 invalid_client is a bad ID/secret. Retrying won't help.
+				throw new SpotifyError(res.status, `token: ${await errorMessage(res)}`);
+			}
+			const body = (await res.json()) as { access_token: string; expires_in: number };
+			// Renew a minute early so a token never expires mid-request.
+			shared = { token: body.access_token, expiresAt: now() + (body.expires_in - 60) * 1000 };
+			return shared.token;
+		})();
+		inFlightToken = req;
+		try {
+			return await req;
+		} finally {
+			if (inFlightToken === req) inFlightToken = null;
 		}
-		const body = (await res.json()) as { access_token: string; expires_in: number };
-		// Renew a minute early so a token never expires mid-request.
-		shared = { token: body.access_token, expiresAt: now() + (body.expires_in - 60) * 1000 };
-		return shared.token;
 	}
 
 	async function get<T>(path: string): Promise<T> {

@@ -90,6 +90,7 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 			side: THREE.DoubleSide
 		});
 		disposables.push(m);
+		if (map) disposables.push(map);
 		return m;
 	};
 

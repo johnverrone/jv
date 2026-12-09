@@ -39,6 +39,8 @@
 		volume?: number;
 		/** Mute music playback (works on iOS via `audio.muted` as well as desktop). */
 		muted?: boolean;
+		/** Called once if a preview stream errors (e.g. expired Deezer token) to fetch a fresh URL. */
+		onPreviewError?: () => Promise<string | null>;
 	}
 	let {
 		previewUrl,
@@ -52,7 +54,8 @@
 		visible = true,
 		playing = $bindable(false),
 		volume = 0.42,
-		muted = false
+		muted = false,
+		onPreviewError
 	}: Props = $props();
 
 	let deckA: HTMLAudioElement | undefined = $state();
@@ -62,10 +65,13 @@
 	let listening = $state(true);
 	let unlocked = false;
 	let needsTap = $state(false);
+	let streamError = $state(false);
 	let progress = $state(0);
 	let fadeRaf = 0;
 	let playSeq = 0;
 	let resumeAfterBackground = false;
+	let cancelHandoff: (() => void) | null = null;
+	let refreshedForUrl: string | null = null;
 
 	const getDecks = (): [HTMLAudioElement | undefined, HTMLAudioElement | undefined] => [
 		deckA,
@@ -179,8 +185,14 @@
 		fadeRaf = requestAnimationFrame(step);
 	}
 
+	function clearPendingHandoff() {
+		cancelHandoff?.();
+		cancelHandoff = null;
+	}
+
 	function pauseAll(smooth = false) {
 		cancelFade();
+		clearPendingHandoff();
 		const allowSmooth = smooth && (typeof document === 'undefined' || !document.hidden);
 		for (const el of getDecks()) {
 			if (!el || el.paused) continue;
@@ -286,7 +298,9 @@
 		}
 
 		// Load incoming track onto the idle deck so the outgoing track keeps playing seamlessly while buffering
+		clearPendingHandoff();
 		loadedUrl = url;
+		streamError = false;
 		progress = 0;
 		const targetEl = outIsPlaying ? inEl : outEl;
 		const nextIdx = outIsPlaying ? 1 - activeIdx : activeIdx;
@@ -315,6 +329,7 @@
 					}
 					unlocked = true;
 					needsTap = false;
+					streamError = false;
 					activeIdx = nextIdx;
 					targetEl.muted = muted;
 					if (canFade && outIsPlaying) {
@@ -334,17 +349,47 @@
 		if (!canFade && outIsPlaying) {
 			// On iOS: keep outgoing track playing cleanly while targetEl buffers, then switch cleanly with zero overlap
 			let fired = false;
+			const cleanup = () => {
+				clearTimeout(fallback);
+				targetEl.removeEventListener('canplay', handoff);
+				if (cancelHandoff === cleanup) cancelHandoff = null;
+			};
 			const handoff = () => {
 				if (fired) return;
 				fired = true;
-				clearTimeout(fallback);
-				targetEl.removeEventListener('canplay', handoff);
+				cleanup();
 				startIncoming();
 			};
 			const fallback = setTimeout(handoff, 650);
+			cancelHandoff = cleanup;
 			targetEl.addEventListener('canplay', handoff, { once: true });
 		} else {
 			startIncoming();
+		}
+	}
+
+	async function handleDeckError(idx: 0 | 1) {
+		const el = getDecks()[idx];
+		if (!el || !el.src || el.src === SILENT_WAV) return;
+		// Only react to errors on the track we're currently trying to play
+		if (!loadedUrl || el.src !== loadedUrl) return;
+		const failedUrl = loadedUrl;
+		if (onPreviewError && refreshedForUrl !== failedUrl) {
+			refreshedForUrl = failedUrl;
+			try {
+				const fresh = await onPreviewError();
+				if (fresh && fresh !== failedUrl && loadedUrl === failedUrl && !hold) {
+					crossfadeTo(fresh);
+					return;
+				}
+			} catch {
+				// fall through to unavailable state
+			}
+		}
+		if (loadedUrl === failedUrl) {
+			streamError = true;
+			needsTap = false;
+			syncPlayingState();
 		}
 	}
 
@@ -429,6 +474,7 @@
 	loop
 	onplay={syncPlayingState}
 	onpause={syncPlayingState}
+	onerror={() => handleDeckError(0)}
 	ontimeupdate={() => {
 		if (activeIdx === 0 && deckA && deckA.duration > 0 && Number.isFinite(deckA.duration)) {
 			progress = Math.min(1, deckA.currentTime / deckA.duration);
@@ -442,6 +488,7 @@
 	loop
 	onplay={syncPlayingState}
 	onpause={syncPlayingState}
+	onerror={() => handleDeckError(1)}
 	ontimeupdate={() => {
 		if (activeIdx === 1 && deckB && deckB.duration > 0 && Number.isFinite(deckB.duration)) {
 			progress = Math.min(1, deckB.currentTime / deckB.duration);
@@ -493,7 +540,7 @@
 					{/if}
 				</div>
 				<p class="artist">
-					{artist}{#if !previewUrl}
+					{artist}{#if !previewUrl || streamError}
 						· open in Spotify{/if}
 				</p>
 				<div class="prog" aria-hidden="true">

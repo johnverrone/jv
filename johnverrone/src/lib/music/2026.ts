@@ -37,22 +37,14 @@ export interface Track {
 	 * come from Spotify at request time. The text above is only the fallback.
 	 */
 	spotifyUrl?: string;
-	/** Optional timestamp (in seconds) to jump straight to the hook for logged-in Spotify users. */
+	/** Optional timestamp (in seconds) for `?stereo=spotify` mode (30s previews start at the label hook). */
 	startSeconds?: number;
-	/** Optional direct 30s audio preview URL override for mobile autoplay. */
+	/** Optional direct 30s audio preview URL override. */
 	previewUrl?: string;
-	/** Neon color for the sign title. Eventually sampled from the cover. */
+	/** Neon color for the sign title. */
 	accent: string;
 	drink: Drink;
 	note?: string;
-}
-
-export interface Billboard {
-	title: string;
-	artist: string;
-	cover: string;
-	spotifyUrl?: string;
-	blurb?: string;
 }
 
 export interface DriveIn {
@@ -94,7 +86,6 @@ export interface MusicWeek2026 {
 	playlistId: string;
 	/** Ordered #1 first; the drive counts down from the last rank. */
 	tracks: Track[];
-	albums?: { blurb: string; items: Billboard[] };
 	performance?: DriveIn;
 }
 
