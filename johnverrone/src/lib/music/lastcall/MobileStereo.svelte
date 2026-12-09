@@ -35,6 +35,10 @@
 		visible?: boolean;
 		/** Bound playing state so environmental ambience can duck. */
 		playing?: boolean;
+		/** Music output volume (0..1, defaults to a comfortable 0.42). */
+		volume?: number;
+		/** Mute music playback (works on iOS via `audio.muted` as well as desktop). */
+		muted?: boolean;
 	}
 	let {
 		previewUrl,
@@ -46,7 +50,9 @@
 		spotifyUrl,
 		hold = false,
 		visible = true,
-		playing = $bindable(false)
+		playing = $bindable(false),
+		volume = 0.42,
+		muted = false
 	}: Props = $props();
 
 	let deckA: HTMLAudioElement | undefined = $state();
@@ -91,12 +97,25 @@
 		fadeRaf = 0;
 	}
 
+	const targetGain = () => (muted ? 0 : Math.max(0, Math.min(1, volume)));
+
 	function setVol(el: HTMLAudioElement | undefined, v: number) {
 		if (!el) return;
 		try {
 			el.volume = Math.max(0, Math.min(1, v));
 		} catch {
 			// hardware volume only (iOS)
+		}
+	}
+
+	function syncAudioOutput() {
+		const g = targetGain();
+		for (const el of getDecks()) {
+			if (!el) continue;
+			el.muted = muted;
+			if (!fadeRaf && supportsVolumeFade(el)) {
+				setVol(el, g);
+			}
 		}
 	}
 
@@ -141,9 +160,10 @@
 		const t0 = performance.now();
 		const step = (now: number) => {
 			const t = Math.min(1, (now - t0) / ms);
-			// Equal-power crossfade curve prevents any volume dip mid-transition
-			const outGain = Math.cos(t * Math.PI * 0.5) * startOutVol;
-			const inGain = Math.sin(t * Math.PI * 0.5);
+			const g = targetGain();
+			// Equal-power crossfade curve scaled by the user's current music volume
+			const outGain = Math.cos(t * Math.PI * 0.5) * Math.min(startOutVol, g);
+			const inGain = Math.sin(t * Math.PI * 0.5) * g;
 			setVol(outEl, outGain);
 			setVol(inEl, inGain);
 			if (t < 1 && !inEl.paused) {
@@ -151,8 +171,8 @@
 			} else {
 				fadeRaf = 0;
 				outEl.pause();
-				setVol(outEl, 1);
-				setVol(inEl, 1);
+				setVol(outEl, targetGain());
+				setVol(inEl, targetGain());
 			}
 		};
 		fadeRaf = requestAnimationFrame(step);
@@ -166,11 +186,11 @@
 				const target = el;
 				fadeDeck(target, target.volume, 0, HOLD_FADE_MS, () => {
 					target.pause();
-					setVol(target, 1);
+					setVol(target, targetGain());
 				});
 			} else {
 				el.pause();
-				setVol(el, 1);
+				setVol(el, targetGain());
 			}
 		}
 	}
@@ -186,6 +206,8 @@
 		unlocked = true;
 		for (const el of decks) {
 			if (!el) continue;
+			el.muted = muted;
+			if (supportsVolumeFade(el)) setVol(el, targetGain());
 			if (!el.src || el.src === SILENT_WAV) {
 				el.src = SILENT_WAV;
 			}
@@ -235,7 +257,8 @@
 					}
 					unlocked = true;
 					needsTap = false;
-					fadeDeck(outEl, 0.05, 1, 380);
+					const g = targetGain();
+					fadeDeck(outEl, Math.min(0.03, g), g, 380);
 				}).catch(() => {
 					if (seq === playSeq && listening && !hold) needsTap = true;
 				});
@@ -268,16 +291,18 @@
 				p.then(() => {
 					if (seq !== playSeq || hold) {
 						targetEl.pause();
-						setVol(targetEl, 1);
+						setVol(targetEl, targetGain());
 						return;
 					}
 					unlocked = true;
 					needsTap = false;
 					activeIdx = nextIdx;
+					targetEl.muted = muted;
 					if (canFade && outIsPlaying) {
 						runCrossfade(outEl, targetEl, CROSSFADE_MS);
 					} else if (canFade) {
-						fadeDeck(targetEl, 0.05, 1, 420);
+						const g = targetGain();
+						fadeDeck(targetEl, Math.min(0.03, g), g, 420);
 					}
 				}).catch(() => {
 					if (seq === playSeq && listening && !hold) {
@@ -360,6 +385,14 @@
 			if (!hold) crossfadeTo(next);
 		}, SETTLE_MS);
 		return () => clearTimeout(t);
+	});
+
+	// Keep both decks' volume and mute state synchronized with the header audio controls
+	$effect(() => {
+		// Subscribe to reactive volume & muted props
+		void volume;
+		void muted;
+		syncAudioOutput();
 	});
 
 	$effect(() => () => {

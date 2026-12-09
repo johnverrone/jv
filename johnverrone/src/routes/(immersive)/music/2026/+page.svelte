@@ -59,6 +59,12 @@
 		ignited: false
 	});
 	let rolling = $state(false);
+	let driveInExited = $state(false);
+	let hasUserGesture = $state(false);
+	let ytIframe: HTMLIFrameElement | undefined = $state();
+	let ytAutoStartMuted = $state(false);
+	let ytMuted = $state(false);
+	let ytOrigin = $state('');
 	let stereo: ReturnType<typeof Stereo> | undefined = $state();
 	let mobileStereo: ReturnType<typeof MobileStereo> | undefined = $state();
 	/** Default to our custom dual-deck crossfading neon stereo everywhere; `?stereo=spotify` opts back into the Spotify iframe. */
@@ -71,9 +77,17 @@
 	let tabOpen = $state(false);
 	let cruising = $state(false);
 	let audioMenuOpen = $state(false);
+	let globalMuted = $state(false);
+	let musicVolume = $state(0.38);
+	let musicMuted = $state(false);
 	let envVolume = $state(0.42);
 	let envMuted = $state(false);
 	let envUnlocked = $state(false);
+	let isIOSClient = $state(false);
+
+	const effectiveMusicMuted = $derived(globalMuted || musicMuted || musicVolume === 0);
+	const effectiveEnvMuted = $derived(globalMuted || envMuted || envVolume === 0);
+	const allMuted = $derived(globalMuted || (effectiveMusicMuted && effectiveEnvMuted));
 
 	let driveRef: Drive | undefined;
 	let ambienceAudio: AmbienceAudio | undefined;
@@ -115,6 +129,57 @@
 	);
 	const stereoVisible = $derived(onSongHighway && !tabOpen);
 
+	interface MapStop {
+		kind: 'drivein' | 'track' | 'outro';
+		stop: number;
+		roadIdx?: number;
+		label: string;
+		title: string;
+		sub: string;
+		accent: string;
+	}
+	const mapStops = $derived.by((): MapStop[] => {
+		const list: MapStop[] = [];
+		if (show && showOnRoad) {
+			list.push({
+				kind: 'drivein',
+				stop: driveInStop(),
+				label: '★',
+				title: show.title,
+				sub: 'Live Performance',
+				accent: '#ff3d9a'
+			});
+		}
+		for (let i = 0; i < road.length; i++) {
+			const t = road[i];
+			list.push({
+				kind: 'track',
+				stop: stopForTrack(i, showOnRoad),
+				roadIdx: i,
+				label: String(t.rank),
+				title: t.title,
+				sub: t.artists[0] ?? '',
+				accent: t.accent
+			});
+		}
+		list.push({
+			kind: 'outro',
+			stop: SEGMENTS,
+			label: '☀',
+			title: "Sun's up",
+			sub: '5:52 AM · Home',
+			accent: '#ffb13b'
+		});
+		return list;
+	});
+	const activeMapStop = $derived(Math.max(1, Math.min(SEGMENTS, Math.round(f.segment))));
+	const mapProgress01 = $derived(
+		SEGMENTS > 1 ? Math.max(0, Math.min(1, (f.segment - 1) / (SEGMENTS - 1))) : 0
+	);
+	const activeMapAccent = $derived(
+		mapStops.find((s) => s.stop === activeMapStop)?.accent ?? '#ffb13b'
+	);
+
 	function scrollToStop(stopIdx: number, instant = false) {
 		const clamped = Math.max(0, Math.min(SEGMENTS, stopIdx));
 		const max = document.documentElement.scrollHeight - window.innerHeight;
@@ -129,12 +194,22 @@
 		if (!ambienceAudio) return;
 		ambienceAudio.unlock();
 		ambienceAudio.setVolume(envVolume);
-		ambienceAudio.setMuted(envMuted);
+		ambienceAudio.setMuted(effectiveEnvMuted);
 		envUnlocked = true;
+	}
+
+	/** Synchronously arm audio on the user's "Go on the ride" tap before JV starts talking. */
+	function startGuidedIntro() {
+		hasUserGesture = true;
+		unlockEnv();
+		mobileStereo?.unlock();
+		stereo?.start();
 	}
 
 	/** Turn the key: ignition + wiper sweep, arm & unlock stereo for after the Drive-In, then pull up to Stop 1. */
 	function startTheCar() {
+		hasUserGesture = true;
+		driveInExited = false;
 		vo?.pause();
 		unlockEnv();
 		ambienceAudio?.playIgnition();
@@ -150,7 +225,9 @@
 
 	/** Leave the Drive-In with a fresh user gesture, arm & unlock stereo, and engage Cruise Control. */
 	function startSongCountdown() {
+		hasUserGesture = true;
 		rolling = false;
+		driveInExited = true;
 		unlockEnv();
 		driveRef?.triggerIgnition();
 		mobileStereo?.start();
@@ -227,29 +304,144 @@
 
 	function jumpDriveIn() {
 		if (!showOnRoad) return;
+		hasUserGesture = true;
+		driveInExited = false;
 		stopCruise();
 		unlockEnv();
 		driveRef?.triggerIgnition();
 		scrollToStop(driveInStop());
 	}
 
+	function jumpOutro() {
+		stopCruise();
+		unlockEnv();
+		driveRef?.triggerIgnition();
+		scrollToStop(SEGMENTS);
+	}
+
+	function jumpMapStop(item: MapStop) {
+		if (item.kind === 'drivein') jumpDriveIn();
+		else if (item.kind === 'track' && item.roadIdx !== undefined) jumpTrack(item.roadIdx);
+		else jumpOutro();
+	}
+
+	function setMusicVol(v: number) {
+		musicVolume = v;
+		if (v > 0) {
+			musicMuted = false;
+			if (globalMuted) globalMuted = false;
+		}
+	}
+
+	function toggleMusicMute() {
+		if (globalMuted) {
+			globalMuted = false;
+			musicMuted = false;
+			return;
+		}
+		musicMuted = !musicMuted;
+	}
+
 	function setEnvVol(v: number) {
 		envVolume = v;
-		if (v > 0 && envMuted) envMuted = false;
+		if (v > 0) {
+			envMuted = false;
+			if (globalMuted) globalMuted = false;
+		}
 		unlockEnv();
 		ambienceAudio?.setVolume(v);
-		ambienceAudio?.setMuted(envMuted);
+		ambienceAudio?.setMuted(effectiveEnvMuted);
 	}
 
 	function toggleEnvMute() {
-		envMuted = !envMuted;
+		if (globalMuted) {
+			globalMuted = false;
+			envMuted = false;
+		} else {
+			envMuted = !envMuted;
+		}
 		unlockEnv();
-		ambienceAudio?.setMuted(envMuted);
+		ambienceAudio?.setMuted(effectiveEnvMuted);
 	}
 
-	/** Pull out of the lot and the film stops. */
+	function toggleGlobalMute() {
+		if (allMuted) {
+			globalMuted = false;
+			musicMuted = false;
+			envMuted = false;
+			if (musicVolume === 0) musicVolume = 0.38;
+			if (envVolume === 0) envVolume = 0.42;
+		} else {
+			globalMuted = true;
+		}
+		unlockEnv();
+		ambienceAudio?.setMuted(effectiveEnvMuted);
+	}
+
+	function sendYtCommand(func: string, args: unknown[] = []) {
+		try {
+			ytIframe?.contentWindow?.postMessage(
+				JSON.stringify({ event: 'command', func, args }),
+				'*'
+			);
+		} catch {
+			// ignore cross-origin postMessage errors
+		}
+	}
+
+	function onYtLoad() {
+		try {
+			ytIframe?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+		} catch {
+			// ignore
+		}
+		if (globalMuted) {
+			sendYtCommand('mute');
+			ytMuted = true;
+		}
+	}
+
+	function unmuteDriveIn() {
+		hasUserGesture = true;
+		if (globalMuted) globalMuted = false;
+		sendYtCommand('unMute');
+		sendYtCommand('playVideo');
+		ytMuted = false;
+	}
+
+	/** Keep ambience mute state & live Drive-In YouTube embed in sync with Global Mute. */
 	$effect(() => {
-		if (f.driveIn < 0.05) rolling = false;
+		ambienceAudio?.setMuted(effectiveEnvMuted);
+	});
+
+	$effect(() => {
+		const muted = globalMuted;
+		if (!rolling || !ytIframe) return;
+		if (muted) {
+			sendYtCommand('mute');
+			ytMuted = true;
+		} else if (!ytAutoStartMuted) {
+			sendYtCommand('unMute');
+			ytMuted = false;
+		}
+	});
+
+	/** Auto-roll the Drive-In video on arrival and stop cleanly when pulling out onto Mile 22. */
+	$effect(() => {
+		if (!showOnRoad || !show?.youtubeId) return;
+		if (f.driveIn < 0.05) {
+			rolling = false;
+			driveInExited = false;
+			return;
+		}
+		if (f.driveIn > 0.55 && !rolling && !driveInExited && !tabOpen && !cruising) {
+			// Desktop & Android with prior tap can autoplay with sound;
+			// iOS Safari (and zero-click desktop scroll or Global Mute) starts muted so playback rolls live immediately.
+			const startMuted = globalMuted || isIOSClient || !hasUserGesture;
+			ytAutoStartMuted = startMuted;
+			ytMuted = startMuted;
+			rolling = true;
+		}
 	});
 
 	/** Pause Cruise if the Bar Tab drawer is opened or the Drive-In film is playing. */
@@ -283,6 +475,10 @@
 		const lowPower = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
 		const stereoParam = new URLSearchParams(location.search).get('stereo');
 		usePreviewStereo = stereoParam !== 'spotify';
+		isIOSClient =
+			/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+			(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+		ytOrigin = window.location.origin;
 		ambienceAudio = createAmbienceAudio();
 
 		const readScroll = () => {
@@ -299,10 +495,15 @@
 		};
 
 		// Manual wheel or touch gesture takes over cleanly from Cruise Control
+		// and unlocks audio on first touch for the self-service scroll path on mobile.
 		const onUserDriveIntent = (e: Event) => {
+			if (e.type === 'touchstart') {
+				if (!envUnlocked) unlockEnv();
+				mobileStereo?.unlock();
+			}
 			if (!cruising) return;
 			const el = e.target as HTMLElement | null;
-			if (el && el.closest('button, a, input, aside, nav, header, .stereo')) return;
+			if (el && el.closest('button, a, input, aside, nav, header, .stereo, .mstereo')) return;
 			stopCruise();
 		};
 
@@ -325,6 +526,24 @@
 				tabOpen = false;
 				audioMenuOpen = false;
 			}
+		};
+
+		// Track real mute state reported by YouTube's embed (so tapping YouTube's own unmute updates our UI)
+		const onMessage = (e: MessageEvent) => {
+			if (typeof e.origin !== 'string' || !e.origin.includes('youtube')) return;
+			try {
+				const msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+				if (msg?.event === 'infoDelivery' && typeof msg?.info?.muted === 'boolean') {
+					ytMuted = msg.info.muted;
+				}
+			} catch {
+				// ignore non-JSON messages
+			}
+		};
+
+		// Any click registers sticky user activation for desktop/Android YouTube autoplay with sound
+		const onAnyClick = () => {
+			hasUserGesture = true;
 		};
 
 		import('$lib/music/lastcall/scene').then(async ({ createDrive }) => {
@@ -378,6 +597,8 @@
 		window.addEventListener('pointermove', onPointer, { passive: true });
 		window.addEventListener('resize', onResize);
 		window.addEventListener('keydown', onKey);
+		window.addEventListener('message', onMessage);
+		window.addEventListener('click', onAnyClick, { passive: true });
 		return () => {
 			disposed = true;
 			stopCruise();
@@ -387,6 +608,8 @@
 			window.removeEventListener('pointermove', onPointer);
 			window.removeEventListener('resize', onResize);
 			window.removeEventListener('keydown', onKey);
+			window.removeEventListener('message', onMessage);
+			window.removeEventListener('click', onAnyClick);
 			ambienceAudio?.dispose();
 			driveRef?.dispose();
 		};
@@ -418,16 +641,49 @@
 				<span class="mph">{Math.round(f.mph).toString().padStart(2, '0')}<small>MPH</small></span>
 				<button
 					type="button"
+					class="mono top-pill icon-pill"
+					class:muted={allMuted}
+					onclick={toggleGlobalMute}
+					aria-pressed={allMuted}
+					aria-label={allMuted ? 'Unmute all audio' : 'Mute all audio'}
+					title={allMuted ? 'Unmute all audio' : 'Mute all audio'}
+				>
+					{#if allMuted}
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path
+								d="M11 5 6 9H3v6h3l5 4V5Zm5.5 4.5 5 5m0-5-5 5"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</svg>
+					{:else}
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path
+								d="M11 5 6 9H3v6h3l5 4V5Zm4.5 3.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
+						</svg>
+					{/if}
+				</button>
+				<button
+					type="button"
 					class="mono top-pill"
-					class:active={audioMenuOpen || (envUnlocked && !envMuted)}
+					class:active={audioMenuOpen}
 					onclick={() => {
 						audioMenuOpen = !audioMenuOpen;
 						if (audioMenuOpen) unlockEnv();
 					}}
 					aria-expanded={audioMenuOpen}
-					aria-label="Environment audio controls"
+					aria-label="Audio mixer controls"
 				>
-					{envMuted || envVolume === 0 ? 'SFX OFF' : 'SFX'}
+					AUDIO
 				</button>
 				<button
 					type="button"
@@ -436,42 +692,105 @@
 						audioMenuOpen = false;
 						tabOpen = true;
 					}}
-					aria-label="Open full bar tab tracklist"
+					aria-label="View full list of songs"
 				>
-					TAB
+					LIST
 				</button>
 			</div>
 		</header>
 
 		{#if audioMenuOpen}
-			<div class="audio-pop" role="region" aria-label="Environment audio level">
-				<div class="audio-row">
-					<span class="mono">Road &amp; Rain SFX</span>
-					<button type="button" class="mono mute-btn" onclick={toggleEnvMute}>
-						{envMuted ? 'Unmute' : 'Mute'}
+			<div class="audio-pop" role="region" aria-label="Audio mixer">
+				<div class="audio-head">
+					<span class="mono">Audio Mixer</span>
+					<button
+						type="button"
+						class="mono mute-btn"
+						class:is-muted={allMuted}
+						onclick={toggleGlobalMute}
+					>
+						{allMuted ? 'Unmute All' : 'Mute All'}
 					</button>
 				</div>
-				<input
-					type="range"
-					min="0"
-					max="1"
-					step="0.02"
-					value={envMuted ? 0 : envVolume}
-					oninput={(e) => setEnvVol(Number((e.currentTarget as HTMLInputElement).value))}
-					aria-label="Environment sound volume"
-				/>
-				<p class="audio-note">
-					Controls rain, engine, tunnel &amp; passing cars. Music plays through Spotify below.
-				</p>
+
+				<div class="audio-channel">
+					<div class="audio-row">
+						<span class="mono">Music · {effectiveMusicMuted ? '0' : Math.round(musicVolume * 100)}%</span>
+						<button type="button" class="mono mute-btn" onclick={toggleMusicMute}>
+							{effectiveMusicMuted ? 'Unmute' : 'Mute'}
+						</button>
+					</div>
+					<input
+						type="range"
+						min="0"
+						max="1"
+						step="0.02"
+						value={effectiveMusicMuted ? 0 : musicVolume}
+						oninput={(e) => setMusicVol(Number((e.currentTarget as HTMLInputElement).value))}
+						aria-label="Music volume"
+					/>
+				</div>
+
+				<div class="audio-channel">
+					<div class="audio-row">
+						<span class="mono">Road &amp; Rain SFX · {effectiveEnvMuted ? '0' : Math.round(envVolume * 100)}%</span>
+						<button type="button" class="mono mute-btn" onclick={toggleEnvMute}>
+							{effectiveEnvMuted ? 'Unmute' : 'Mute'}
+						</button>
+					</div>
+					<input
+						type="range"
+						min="0"
+						max="1"
+						step="0.02"
+						value={effectiveEnvMuted ? 0 : envVolume}
+						oninput={(e) => setEnvVol(Number((e.currentTarget as HTMLInputElement).value))}
+						aria-label="Road and rain SFX volume"
+					/>
+				</div>
+
+				{#if isIOSClient}
+					<p class="audio-note">
+						On iOS, your phone volume controls music level; Mute All works here.
+					</p>
+				{/if}
 			</div>
 		{/if}
 
-		<!-- Slim vertical mile progress rail on the right edge -->
+		<!-- Interactive top-to-bottom road map pointing toward upcoming stops -->
 		{#if drivingHudVisible}
-			<div class="rail" aria-hidden="true">
-				<div class="rail-fill" style:height={`${f.progress * 100}%`}></div>
-				<div class="rail-dot" style:top={`${f.progress * 100}%`}></div>
-			</div>
+			<nav
+				class="road-map"
+				aria-label="Road map — jump to any stop"
+				style:--map-accent={activeMapAccent}
+			>
+				<div class="map-spine" aria-hidden="true">
+					<div class="map-ahead" style:top={`${mapProgress01 * 100}%`}></div>
+				</div>
+				{#each mapStops as item (item.stop)}
+					{@const isCurrent = item.stop === activeMapStop}
+					{@const isPassed = item.stop < activeMapStop}
+					<button
+						type="button"
+						class="mono map-stop"
+						class:active={isCurrent}
+						class:passed={isPassed}
+						class:special={item.kind !== 'track'}
+						style:--stop-accent={item.accent}
+						aria-label={item.kind === 'track'
+							? `Jump to #${item.label}: ${item.title}`
+							: `Jump to ${item.title}`}
+						aria-current={isCurrent ? 'step' : undefined}
+						onclick={() => jumpMapStop(item)}
+					>
+						<span class="stop-tip" aria-hidden="true">
+							{item.kind === 'track' ? `#${item.label} · ${item.title}` : item.title}
+						</span>
+						<span class="stop-num">{item.label}</span>
+					</button>
+				{/each}
+				<span class="map-arrow" aria-hidden="true">▾</span>
+			</nav>
 		{/if}
 
 		<!-- Unified bottom dock: neon car stereo (with JV's liner note) + Cruise pill (auto-stacks cleanly on mobile) -->
@@ -501,6 +820,8 @@
 					accent={dialTrack.accent}
 					coverUrl={dialMeta?.cover?.url}
 					spotifyUrl={dialMeta?.url ?? dialTrack.spotifyUrl}
+					volume={musicVolume}
+					muted={effectiveMusicMuted}
 					hold={stereoHeld}
 					visible={stereoVisible}
 				/>
@@ -534,19 +855,19 @@
 					voiceOver={data.voiceOver}
 					active={introOpacity > 0.3}
 					bind:speaking={voSpeaking}
+					muted={globalMuted}
+					onStart={startGuidedIntro}
 					onReadyToDrive={startTheCar}
 				/>
+			{:else}
+				<div class="intro-actions">
+					<button class="mono key" onclick={startTheCar} disabled={introOpacity < 0.5}>
+						Go on the ride →
+					</button>
+				</div>
 			{/if}
 
-			<div class="intro-actions">
-				<button class="mono key" onclick={startTheCar} disabled={introOpacity < 0.5}>
-					{#if !showOnRoad}
-						<SpotifyIcon aria-hidden="true" />
-					{/if}
-					{showOnRoad ? 'turn the key · pull out →' : 'turn the key · music on'}
-				</button>
-				<p class="mono hint">or scroll to drive <span>↓</span></p>
-			</div>
+			<p class="mono hint">or scroll to drive yourself <span>↓</span></p>
 		</section>
 
 		{#if show && showOnRoad}
@@ -562,7 +883,9 @@
 				>
 					{#if rolling}
 						<iframe
-							src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&rel=0&playsinline=1${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
+							bind:this={ytIframe}
+							onload={onYtLoad}
+							src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&mute=${ytAutoStartMuted ? 1 : 0}&rel=0&playsinline=1&enablejsapi=1${ytOrigin ? `&origin=${encodeURIComponent(ytOrigin)}` : ''}${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
 							title={`${show.title}: ${show.artist} at ${show.venue}`}
 							allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
 							allowfullscreen
@@ -571,6 +894,9 @@
 						<button
 							class="poster in-world"
 							onclick={() => {
+								hasUserGesture = true;
+								ytAutoStartMuted = globalMuted;
+								ytMuted = globalMuted;
 								rolling = true;
 								// Unlock mobile <audio> & arm Spotify silently so scrolling past Bieberchella auto-starts Mile 22
 								mobileStereo?.unlock();
@@ -608,6 +934,11 @@
 					<p class="note">{show.note}</p>
 				</div>
 				<div class="drivein-actions">
+					{#if rolling && ytMuted && !globalMuted}
+						<button type="button" class="mono unmute-yt" onclick={unmuteDriveIn}>
+							Tap for sound 🔊
+						</button>
+					{/if}
 					<button type="button" class="mono next-songs" onclick={startSongCountdown}>
 						<SpotifyIcon aria-hidden="true" /> Start the Songs →
 					</button>
@@ -631,7 +962,7 @@
 						><SpotifyIcon aria-hidden="true" /> Open on Spotify</a
 					>
 					<button class="btn ghost" type="button" onclick={() => (tabOpen = true)}>
-						View Full Tab
+						View Full List
 					</button>
 					<button
 						class="btn ghost"
@@ -822,36 +1153,69 @@
 		letter-spacing: 0.12em;
 		cursor: pointer;
 		text-shadow: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		line-height: 1.2;
 	}
 	.top-pill.active,
 	.top-pill:hover {
 		border-color: var(--amber);
 		color: var(--amber);
 	}
+	.top-pill.icon-pill {
+		width: 26px;
+		height: 26px;
+		padding: 0;
+	}
+	.top-pill.icon-pill svg {
+		width: 14px;
+		height: 14px;
+	}
+	.top-pill.muted {
+		border-color: rgb(255 61 154 / 0.72);
+		background: rgb(255 61 154 / 0.16);
+		color: #ff8bc0;
+	}
 
-	/* Environment audio popover */
+	/* Audio mixer popover (Global mute + Music + Road/Rain SFX) */
 	.audio-pop {
 		position: fixed;
 		top: calc(54px + env(safe-area-inset-top, 0px));
 		right: clamp(14px, 3vw, 32px);
-		width: min(260px, calc(100vw - 28px));
+		width: min(276px, calc(100vw - 28px));
 		padding: 12px 14px;
 		border-radius: 12px;
-		background: rgb(10 7 16 / 0.9);
-		backdrop-filter: blur(12px);
-		border: 1px solid rgb(255 177 59 / 0.4);
-		box-shadow: 0 14px 36px rgb(0 0 0 / 0.65);
+		background: rgb(10 7 16 / 0.92);
+		backdrop-filter: blur(14px);
+		border: 1px solid rgb(255 177 59 / 0.42);
+		box-shadow: 0 14px 36px rgb(0 0 0 / 0.68);
 		z-index: 9;
+	}
+	.audio-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding-bottom: 10px;
+		margin-bottom: 10px;
+		border-bottom: 1px solid rgb(255 255 255 / 0.1);
+		color: var(--ink);
+	}
+	.audio-head span {
+		font-size: 0.66rem;
+	}
+	.audio-channel + .audio-channel {
+		margin-top: 12px;
 	}
 	.audio-row {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		margin-bottom: 10px;
+		margin-bottom: 6px;
 		color: var(--amber);
 	}
 	.audio-row span {
-		font-size: 0.64rem;
+		font-size: 0.62rem;
 	}
 	.mute-btn {
 		padding: 3px 8px;
@@ -859,8 +1223,17 @@
 		border: 1px solid rgb(255 255 255 / 0.25);
 		background: transparent;
 		color: var(--ink);
-		font-size: 0.6rem;
+		font-size: 0.58rem;
 		cursor: pointer;
+	}
+	.mute-btn:hover {
+		border-color: var(--amber);
+		color: var(--amber);
+	}
+	.mute-btn.is-muted {
+		border-color: rgb(255 61 154 / 0.72);
+		background: rgb(255 61 154 / 0.18);
+		color: #ff9ccc;
 	}
 	.audio-pop input[type='range'] {
 		width: 100%;
@@ -869,38 +1242,152 @@
 	}
 	.audio-note {
 		font-family: 'Fira Sans', sans-serif;
-		font-size: 0.74rem;
+		font-size: 0.72rem;
 		line-height: 1.35;
 		color: rgba(244, 237, 230, 0.62);
-		margin: 8px 0 0;
+		margin: 10px 0 0;
 	}
 
-	/* Right-edge progress rail */
-	.rail {
+	/* Interactive top-to-bottom road map pointing toward upcoming stops */
+	.road-map {
 		position: fixed;
-		right: 8px;
-		top: 22vh;
-		bottom: 24vh;
-		width: 2px;
-		border-radius: 999px;
+		right: clamp(8px, 1.4vw, 18px);
+		top: calc(68px + env(safe-area-inset-top, 0px));
+		bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		align-items: center;
+		width: 28px;
+		padding: 4px 0 14px;
+		z-index: 6;
+		pointer-events: auto;
+	}
+	.map-spine {
+		position: absolute;
+		top: 10px;
+		bottom: 18px;
+		left: 50%;
+		width: 1.5px;
+		transform: translateX(-50%);
 		background: rgb(255 255 255 / 0.14);
-		z-index: 4;
+		border-radius: 999px;
+		overflow: hidden;
 		pointer-events: none;
 	}
-	.rail-fill {
-		width: 100%;
-		background: linear-gradient(180deg, #ff2e88, #ffb13b);
-		border-radius: 999px;
-	}
-	.rail-dot {
+	.map-ahead {
 		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		background: linear-gradient(180deg, var(--map-accent, #ff2e88) 0%, #ffb13b 100%);
+		box-shadow: 0 0 10px var(--map-accent, #ffb13b);
+		opacity: 0.85;
+	}
+	.map-arrow {
+		position: absolute;
+		bottom: 0;
 		left: 50%;
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: #fff6ec;
-		box-shadow: 0 0 10px #ffb13b;
-		transform: translate(-50%, -50%);
+		transform: translateX(-50%);
+		font-size: 0.65rem;
+		line-height: 1;
+		color: #ffb13b;
+		text-shadow: 0 0 8px rgb(255 177 59 / 0.7);
+		pointer-events: none;
+	}
+	.map-stop {
+		position: relative;
+		z-index: 1;
+		display: grid;
+		place-items: center;
+		width: 28px;
+		padding: 1px 0;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+		font-size: 0.56rem;
+		letter-spacing: 0.02em;
+		line-height: 1;
+		color: rgba(244, 237, 230, 0.78);
+		transition:
+			transform 0.15s,
+			color 0.15s,
+			opacity 0.15s;
+	}
+	.stop-num {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 19px;
+		height: 15px;
+		padding: 0 3px;
+		border-radius: 999px;
+		background: rgb(8 6 14 / 0.82);
+		border: 1px solid rgb(255 255 255 / 0.14);
+		font-variant-numeric: tabular-nums;
+		transition:
+			background 0.15s,
+			border-color 0.15s,
+			box-shadow 0.15s,
+			transform 0.15s;
+	}
+	.map-stop.passed {
+		opacity: 0.4;
+	}
+	.map-stop.passed:hover {
+		opacity: 1;
+	}
+	.map-stop:hover .stop-num {
+		border-color: var(--stop-accent, #ffb13b);
+		color: #fff6ec;
+		background: rgb(16 10 24 / 0.94);
+		transform: scale(1.14);
+	}
+	.map-stop.active {
+		opacity: 1;
+		color: #fff6ec;
+	}
+	.map-stop.active .stop-num {
+		background: color-mix(in srgb, var(--stop-accent, #ffb13b) 34%, rgb(10 7 16 / 0.95));
+		border-color: var(--stop-accent, #ffb13b);
+		box-shadow: 0 0 12px color-mix(in srgb, var(--stop-accent, #ffb13b) 75%, transparent);
+		transform: scale(1.18);
+		font-weight: 700;
+	}
+	.map-stop.special .stop-num {
+		color: var(--stop-accent, #ffb13b);
+	}
+	.stop-tip {
+		position: absolute;
+		right: calc(100% + 8px);
+		top: 50%;
+		transform: translateY(-50%) translateX(4px);
+		padding: 4px 8px;
+		border-radius: 6px;
+		background: rgb(10 7 16 / 0.92);
+		border: 1px solid color-mix(in srgb, var(--stop-accent, #ffb13b) 55%, rgb(255 255 255 / 0.15));
+		color: #fff6ec;
+		font-family: 'Fira Sans', sans-serif;
+		font-size: 0.72rem;
+		text-transform: none;
+		letter-spacing: 0.01em;
+		white-space: nowrap;
+		max-width: 210px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		opacity: 0;
+		pointer-events: none;
+		transition:
+			opacity 0.14s,
+			transform 0.14s;
+		box-shadow: 0 6px 18px rgb(0 0 0 / 0.55);
+	}
+	@media (hover: hover) {
+		.map-stop:hover .stop-tip,
+		.map-stop:focus-visible .stop-tip {
+			opacity: 1;
+			transform: translateY(-50%) translateX(0);
+		}
 	}
 
 	/* Unified bottom dock: desktop places player bottom-left + Cruise bottom-right; mobile stacks Cruise above player */
@@ -976,9 +1463,10 @@
 	.intro {
 		position: fixed;
 		left: clamp(14px, 6vw, 96px);
-		bottom: calc(clamp(28px, 8vh, 110px) + env(safe-area-inset-bottom, 0px));
+		bottom: calc(clamp(18px, 5vh, 60px) + env(safe-area-inset-bottom, 0px));
 		max-width: min(560px, calc(100vw - 28px));
-		padding: 18px 20px;
+		max-height: calc(100svh - 74px);
+		padding: 16px 20px;
 		border-radius: 16px;
 		background: radial-gradient(
 			ellipse at 20% 70%,
@@ -1000,10 +1488,10 @@
 		font-family: var(--display);
 		font-weight: 400;
 		text-transform: uppercase;
-		font-size: clamp(3.6rem, 13vw, 9.5rem);
-		line-height: 0.86;
+		font-size: clamp(3.2rem, min(11vw, 10.5vh), 7.2rem);
+		line-height: 0.88;
 		letter-spacing: -0.01em;
-		margin: 0 0 14px;
+		margin: 0 0 12px;
 		color: var(--ink);
 		text-shadow:
 			0 2px 16px rgb(0 0 0 / 0.8),
@@ -1063,7 +1551,7 @@
 	.hint {
 		color: var(--amber);
 		text-shadow: 0 1px 10px rgb(0 0 0 / 0.9);
-		margin: 0;
+		margin: 14px 0 0;
 	}
 	.hint span {
 		display: inline-block;
@@ -1338,6 +1826,24 @@
 	.next-songs:hover {
 		background: rgb(30 215 96 / 0.18);
 	}
+	.unmute-yt {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 7px 12px;
+		border-radius: 999px;
+		border: 1px solid rgb(255 177 59 / 0.8);
+		background: rgb(255 177 59 / 0.18);
+		color: #fff6ec;
+		font-size: 0.62rem;
+		letter-spacing: 0.11em;
+		cursor: pointer;
+		white-space: nowrap;
+		box-shadow: 0 0 18px rgb(255 177 59 / 0.28);
+	}
+	.unmute-yt:hover {
+		background: rgb(255 177 59 / 0.32);
+	}
 
 	/* drive-in (flat fallback card) */
 	.drivein {
@@ -1463,10 +1969,32 @@
 
 	@media (max-width: 640px) {
 		.dash {
-			gap: 8px;
-			font-size: 0.76rem;
+			gap: 6px;
+			font-size: 0.74rem;
 		}
 		.dash .mph {
+			display: none;
+		}
+		.top-pill {
+			padding: 4px 7px;
+			font-size: 0.58rem;
+		}
+		.road-map {
+			right: 4px;
+			top: calc(56px + env(safe-area-inset-top, 0px));
+			bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+			width: 26px;
+		}
+		.map-stop {
+			width: 26px;
+			font-size: 0.52rem;
+		}
+		.stop-num {
+			min-width: 17px;
+			height: 13px;
+			padding: 0 2px;
+		}
+		.stop-tip {
 			display: none;
 		}
 		/* Stack Cruise pill automatically above the car stereo (adapts cleanly to any note height) */
@@ -1490,8 +2018,10 @@
 		}
 		.drivein-actions {
 			flex-direction: row;
+			flex-wrap: wrap;
 			justify-content: space-between;
 			align-items: center;
+			gap: 8px;
 		}
 	}
 </style>

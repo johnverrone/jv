@@ -41,14 +41,14 @@
 			class="receipt"
 			role="dialog"
 			aria-modal="true"
-			aria-label="Last Call Bar Tab — Full Tracklist"
+			aria-label="Full Tracklist — Music Week 2026"
 		>
 			<header class="head">
 				<div>
-					<p class="mono sub">LAST CALL · BAR TAB</p>
+					<p class="mono sub">FULL LIST · {tracks.length} SONGS</p>
 					<h2>Music Week 2026</h2>
 				</div>
-				<button class="mono close" type="button" onclick={onClose} aria-label="Close bar tab">
+				<button class="mono close" type="button" onclick={onClose} aria-label="Close full list">
 					✕
 				</button>
 			</header>
@@ -69,7 +69,7 @@
 						class:active={sortOrder === 'countdown'}
 						onclick={() => (sortOrder = 'countdown')}
 					>
-						Road Order
+						#{tracks.length} → #1
 					</button>
 				</div>
 				<a class="mono pl-link" href={playlistUrl} target="_blank" rel="noreferrer">
@@ -92,7 +92,7 @@
 							<strong>{performance.title}</strong>
 							<span class="meta">{performance.artist} · {performance.venue}</span>
 						</div>
-						<span class="mono jump">Drive-In →</span>
+						<span class="mono jump">Jump →</span>
 					</button>
 				{/if}
 
@@ -134,8 +134,8 @@
 			</div>
 
 			<footer class="foot mono">
-				<span>THANK YOU FOR RIDING SHOTGUN</span>
-				<span>TIP YOUR BARTENDER · - JV</span>
+				<span>{tracks.length} SONGS{performance ? ' + LIVE SHOW' : ''}</span>
+				<span>MUSIC WEEK 2026 · JV</span>
 			</footer>
 		</aside>
 	</div>

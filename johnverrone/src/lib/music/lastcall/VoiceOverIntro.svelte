@@ -7,13 +7,19 @@
 		active?: boolean;
 		/** Bound playing state so environmental ambience can duck while JV talks. */
 		speaking?: boolean;
-		/** Fired when the user finishes or skips the welcome and is ready to drive. */
+		/** Global mute state from header audio controls. */
+		muted?: boolean;
+		/** Fired synchronously on the user's "Go on the ride" tap to unlock audio. */
+		onStart?: () => void;
+		/** Fired when the user is ready to jump in the car and start driving. */
 		onReadyToDrive?: () => void;
 	}
 	let {
 		voiceOver,
 		active = true,
 		speaking = $bindable(false),
+		muted = false,
+		onStart,
 		onReadyToDrive
 	}: Props = $props();
 
@@ -57,11 +63,13 @@
 	}
 
 	export function play() {
+		onStart?.();
 		started = true;
 		finished = false;
 		if (elapsed >= duration - 0.1) elapsed = 0;
 		speaking = true;
 		if (audioEl && voiceOver.audioUrl) {
+			audioEl.muted = muted;
 			audioEl.currentTime = elapsed;
 			audioEl.play().catch(() => {
 				// Fallback to timed captions if audio isn't present or blocked
@@ -94,6 +102,10 @@
 		if (!active && speaking) pause();
 	});
 
+	$effect(() => {
+		if (audioEl) audioEl.muted = muted;
+	});
+
 	$effect(() => () => {
 		stopTimer();
 	});
@@ -115,8 +127,8 @@
 <div class="vo">
 	{#if !started}
 		<button class="mono vo-trigger" type="button" onclick={play}>
-			<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
-			<span>Hear JV's intro · captions on</span>
+			<span class="eq live" aria-hidden="true"><i></i><i></i><i></i></span>
+			<span>Go on the ride →</span>
 		</button>
 	{:else}
 		<div class="caption-box" role="region" aria-live="polite" aria-label="Intro voice-over captions">
@@ -125,23 +137,9 @@
 					<span class="eq" class:live={speaking} aria-hidden="true"><i></i><i></i><i></i></span>
 					{voiceOver.speaker ?? 'jv'} · outside the bar
 				</span>
-				<div class="cap-actions">
-					<button type="button" class="mono cap-btn" onclick={toggle}>
-						{speaking ? 'Pause' : finished ? 'Replay' : 'Resume'}
-					</button>
-					{#if onReadyToDrive}
-						<button
-							type="button"
-							class="mono cap-btn accent"
-							onclick={() => {
-								pause();
-								onReadyToDrive?.();
-							}}
-						>
-							Hop in →
-						</button>
-					{/if}
-				</div>
+				<button type="button" class="mono cap-btn" onclick={toggle}>
+					{speaking ? 'Pause' : finished ? 'Replay' : 'Resume'}
+				</button>
 			</div>
 			{#if currentLine}
 				<p class="line">“{currentLine.text}”</p>
@@ -149,6 +147,21 @@
 			<div class="bar" aria-hidden="true">
 				<div class="fill" style:width={`${pct}%`}></div>
 			</div>
+			{#if onReadyToDrive}
+				<div class="cap-foot">
+					<button
+						type="button"
+						class="mono drive-cta"
+						class:ready={finished}
+						onclick={() => {
+							pause();
+							onReadyToDrive?.();
+						}}
+					>
+						{finished ? 'Jump in & start the drive →' : 'Jump in the car →'}
+					</button>
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -162,23 +175,26 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 10px;
-		padding: 9px 14px;
+		padding: 12px 20px;
 		border-radius: 999px;
-		border: 1px solid rgb(255 46 136 / 0.55);
-		background: rgb(10 6 14 / 0.72);
-		backdrop-filter: blur(8px);
+		border: 1px solid rgb(255 46 136 / 0.78);
+		background: rgb(14 7 18 / 0.82);
+		backdrop-filter: blur(10px);
 		color: #fff6ec;
-		font-size: 0.7rem;
-		letter-spacing: 0.11em;
+		font-size: 0.76rem;
+		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		cursor: pointer;
+		box-shadow: 0 0 28px rgb(255 46 136 / 0.32);
 		transition:
 			background 0.2s,
-			border-color 0.2s;
+			border-color 0.2s,
+			box-shadow 0.2s;
 	}
 	.vo-trigger:hover {
-		background: rgb(255 46 136 / 0.18);
-		border-color: rgb(255 46 136 / 0.9);
+		background: rgb(255 46 136 / 0.24);
+		border-color: rgb(255 46 136 / 0.96);
+		box-shadow: 0 0 36px rgb(255 46 136 / 0.48);
 	}
 	.caption-box {
 		padding: 12px 14px 10px;
@@ -204,11 +220,6 @@
 		font-size: 0.62rem;
 		white-space: nowrap;
 	}
-	.cap-actions {
-		display: flex;
-		gap: 6px;
-		flex-shrink: 0;
-	}
 	.cap-btn {
 		padding: 4px 10px;
 		border-radius: 999px;
@@ -219,9 +230,35 @@
 		white-space: nowrap;
 		cursor: pointer;
 	}
-	.cap-btn.accent {
-		border-color: rgb(30 215 96 / 0.65);
-		color: #a8f5c4;
+	.cap-btn:hover {
+		border-color: rgb(255 255 255 / 0.45);
+		color: #fff6ec;
+	}
+	.cap-foot {
+		display: flex;
+		justify-content: flex-end;
+		margin-top: 10px;
+	}
+	.drive-cta {
+		padding: 8px 15px;
+		border-radius: 999px;
+		border: 1px solid rgb(30 215 96 / 0.68);
+		background: rgb(30 215 96 / 0.14);
+		color: #c8fce0;
+		font-size: 0.68rem;
+		letter-spacing: 0.11em;
+		cursor: pointer;
+		transition:
+			background 0.2s,
+			box-shadow 0.2s,
+			color 0.2s;
+	}
+	.drive-cta:hover,
+	.drive-cta.ready {
+		background: rgb(30 215 96 / 0.28);
+		border-color: rgb(30 215 96 / 0.95);
+		color: #fff6ec;
+		box-shadow: 0 0 24px rgb(30 215 96 / 0.38);
 	}
 	.line {
 		font-family: 'Fira Sans', sans-serif;
