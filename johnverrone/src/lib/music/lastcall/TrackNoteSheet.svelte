@@ -23,7 +23,6 @@
 			style:--accent={track.accent}
 			style:--glass={track.drink.color ?? track.accent}
 		>
-			<div class="handle" aria-hidden="true"></div>
 			<header class="note-head">
 				<div class="mile-chip mono">
 					<span>MILE</span>
@@ -57,14 +56,13 @@
 				</p>
 			</div>
 
-			<footer class="note-foot">
-				{#if meta?.url}
+			{#if meta?.url}
+				<footer class="note-foot">
 					<a class="mono spot-link" href={meta.url} target="_blank" rel="noreferrer">
 						<SpotifyIcon aria-hidden="true" /> Open in Spotify ↗
 					</a>
-				{/if}
-				<button class="mono done" type="button" onclick={onClose}>Back to the road</button>
-			</footer>
+				</footer>
+			{/if}
 		</aside>
 	</div>
 {/if}
@@ -84,7 +82,7 @@
 	.note-sheet {
 		width: min(500px, 100%);
 		border-radius: 18px;
-		padding: 10px 18px 18px;
+		padding: 18px;
 		background: linear-gradient(180deg, rgb(18 12 26 / 0.96), rgb(9 7 14 / 0.98));
 		border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
 		box-shadow:
@@ -99,13 +97,6 @@
 			transform: translateY(18px);
 			opacity: 0;
 		}
-	}
-	.handle {
-		width: 38px;
-		height: 4px;
-		border-radius: 999px;
-		background: rgb(255 255 255 / 0.2);
-		margin: 0 auto 12px;
 	}
 	.mono {
 		font-family: 'Space Mono', monospace;
@@ -223,15 +214,5 @@
 		color: #1ed760;
 		text-decoration: none;
 		font-size: 0.68rem;
-	}
-	.done {
-		margin-left: auto;
-		padding: 8px 14px;
-		border-radius: 999px;
-		border: 1px solid rgb(255 255 255 / 0.25);
-		background: rgb(255 255 255 / 0.06);
-		color: #fff6ec;
-		cursor: pointer;
-		font-size: 0.64rem;
 	}
 </style>

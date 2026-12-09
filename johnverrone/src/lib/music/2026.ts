@@ -37,6 +37,8 @@ export interface Track {
 	 * come from Spotify at request time. The text above is only the fallback.
 	 */
 	spotifyUrl?: string;
+	/** Optional timestamp (in seconds) to jump straight to the hook for logged-in Spotify users. */
+	startSeconds?: number;
 	/** Neon color for the sign title. Eventually sampled from the cover. */
 	accent: string;
 	drink: Drink;
@@ -58,6 +60,8 @@ export interface DriveIn {
 	venue: string;
 	link: string;
 	youtubeId?: string;
+	/** Optional start timestamp in seconds for the YouTube embed. */
+	startSeconds?: number;
 	poster?: string;
 	note: string;
 }
@@ -127,7 +131,7 @@ export const music2026: MusicWeek2026 = {
 			{
 				start: 8.2,
 				end: 12.6,
-				text: "Every sign on the highway home has a song, a drink pairing, and a note if you tap the board."
+				text: 'Every sign on the highway home has a song, a drink pairing, and a note if you tap the board.'
 			},
 			{
 				start: 12.6,
@@ -146,6 +150,7 @@ export const music2026: MusicWeek2026 = {
 			title: 'Crash First',
 			artists: ['honestav', 'mgk'],
 			spotifyUrl: 'https://open.spotify.com/track/5KoNZJsXDXoQrgCMoHY6FO',
+			startSeconds: 103,
 			accent: NEON.cyan,
 			drink: { name: 'Champagne, Straight From the Bottle', glass: 'flute', color: NEON.amber },
 			note: 'My undisputed #1 of 2026. The hook hits like 5am headlights on an empty highway—loud, reckless, and impossible not to scream along to.'
@@ -324,8 +329,9 @@ export const music2026: MusicWeek2026 = {
 		title: 'Bieberchella',
 		artist: 'Justin Bieber',
 		venue: 'Coachella 2026',
-		link: 'https://youtu.be/f_iCC1D0DT8',
+		link: 'https://youtu.be/f_iCC1D0DT8?t=3213',
 		youtubeId: 'f_iCC1D0DT8',
+		startSeconds: 3213,
 		note: 'None other than Bieberchella. Pull into the drive-in, kill the engine, and press play.'
 	}
 };

@@ -1,14 +1,23 @@
 <script lang="ts" module>
 	/** The slice of Spotify's Embed iFrame API we use. */
 	interface PlaybackUpdate {
-		data: { isPaused: boolean; isBuffering: boolean; duration: number; position: number };
+		data: {
+			isPaused: boolean;
+			isBuffering: boolean;
+			duration: number;
+			position: number;
+			playingURI?: string;
+		};
 	}
 	interface EmbedController {
-		loadUri(uri: string): void;
+		loadUri(uri: string, preferVideo?: boolean, startAt?: number): void;
 		play(): void;
+		resume?: () => void;
+		seek?(seconds: number): void;
 		pause(): void;
 		destroy(): void;
 		addListener(event: 'playback_update', cb: (e: PlaybackUpdate) => void): void;
+		addListener(event: 'playback_started', cb: (e: { data: { playingURI?: string } }) => void): void;
 		addListener(event: 'ready', cb: () => void): void;
 	}
 	interface IFrameAPI {
@@ -50,6 +59,8 @@
 		/** spotify:track:… for the sign you're passing (or the next one up). */
 		uri: string | null;
 		label: string;
+		/** Optional start timestamp in seconds (seeks once playing if full track is available). */
+		startAt?: number;
 		/** Pause and stand down (e.g. the drive-in film is playing). */
 		hold?: boolean;
 		/** Hidden (but alive) while the intro card is up. */
@@ -57,12 +68,23 @@
 		/** True while music is actually playing. */
 		playing?: boolean;
 	}
-	let { uri, label, hold = false, visible = true, playing = $bindable(false) }: Props = $props();
+	let {
+		uri,
+		label,
+		startAt = 0,
+		hold = false,
+		visible = true,
+		playing = $bindable(false)
+	}: Props = $props();
 
-	/** Don't change songs until the scroll settles, so a fast flick doesn't skip through five. */
-	const SETTLE_MS = 700;
+	/** Short debounce so fast flicks skip smoothly, while passing a sign switches right away. */
+	const SETTLE_MS = 220;
+	/** Minimum delay after loadUri before trusting playback_update when playingURI isn't provided. */
+	const SWITCH_MIN_MS = 480;
+	/** Grace window after loadUri where pauses/buffers never cancel listening mode. */
+	const SWITCH_GRACE_MS = 2800;
 	/** How long to wait for an autoplay before asking for a tap (phones block it). */
-	const TAP_AFTER_MS = 2500;
+	const TAP_AFTER_MS = 3000;
 
 	let host: HTMLDivElement | undefined = $state();
 	let controller: EmbedController | undefined = $state();
@@ -71,61 +93,90 @@
 	let failed = $state('');
 	let needsTap = $state(false);
 
-	/** The visitor wants music. Pausing mid-song turns it off; a song ending doesn't. */
-	let listening = false;
-	/** Remembers whether to resume once a temporary hold (e.g. Drive-In) ends. */
+	/** The visitor wants music. Defaults true so scrolling onto the highway auto-plays; explicit pause turns it off. */
+	let listening = true;
+	/** Remembers whether to start/resume once a temporary hold (e.g. Drive-In) ends. */
 	let resumeAfterHold = false;
 	let wasHeld = false;
-	/** We're between loadUri and the new track reporting in. Ignore pauses meanwhile. */
-	let switching = false;
-	/** Play the new track once it has loaded (set by tune). */
+	/** Timestamp of the most recent loadUri() call. */
+	let switchedAt = 0;
+	/** True while waiting for the newly loaded URI to finish loading so we call play() ONCE. */
 	let playAfterLoad = false;
+	/** Pending seek timestamp (seconds) for the currently loaded track once full-track playback starts. */
+	let pendingSeek = 0;
+	let seekAttempts = 0;
+	let lastSeekAt = 0;
 	let pendingStart = false;
 	let tapTimer: ReturnType<typeof setTimeout> | undefined;
 	let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+	let playDelayTimer: ReturnType<typeof setTimeout> | undefined;
 
-	function requestPlay() {
-		if (hold) return;
-		if (!controller) {
+	function clearPlayTimers() {
+		clearTimeout(tapTimer);
+		clearTimeout(fallbackTimer);
+		clearTimeout(playDelayTimer);
+	}
+
+	/** Fire play() strictly ONCE per track load (calling play() twice can toggle-pause Spotify's embed). */
+	function firePlayOnce() {
+		if (hold) {
+			resumeAfterHold = true;
+			return;
+		}
+		if (!controller || !ready) {
 			pendingStart = true;
 			return;
 		}
+		needsTap = false;
+		clearPlayTimers();
 		controller.play();
-		clearTimeout(tapTimer);
 		tapTimer = setTimeout(() => {
-			if (!playing && !hold) needsTap = true;
+			if (listening && !playing && !hold) needsTap = true;
 		}, TAP_AFTER_MS);
 	}
 
-	/** "Turn the key". The click is the gesture browsers need for sound. */
+	/** "Turn the key" / "Start the Songs". Arms playback immediately even if currently held. */
 	export function start() {
 		listening = true;
-		if (!hold) requestPlay();
+		if (hold) {
+			resumeAfterHold = true;
+		} else if (!playing) {
+			firePlayOnce();
+		}
 	}
 
-	function tune(next: string) {
+	function tune(next: string, seekSec = 0) {
 		if (!controller || next === loadedUri) return;
-		switching = true;
-		controller.loadUri(next);
+		switchedAt = performance.now();
 		loadedUri = next;
-		clearTimeout(fallbackTimer);
+		playing = false;
+		pendingSeek = seekSec > 0 ? seekSec : 0;
+		seekAttempts = 0;
+		lastSeekAt = 0;
+		clearPlayTimers();
+		if (pendingSeek > 0) {
+			controller.loadUri(next, false, pendingSeek);
+		} else {
+			controller.loadUri(next);
+		}
 		if (listening && !hold) {
 			playAfterLoad = true;
-			// play() once the new track reports in (see playback_update), with a fallback
+			// Single fallback if Spotify doesn't fire a clean ready playback_update for the new URI
 			fallbackTimer = setTimeout(() => {
 				if (!playAfterLoad || hold) return;
 				playAfterLoad = false;
-				requestPlay();
-			}, 1200);
+				firePlayOnce();
+			}, 900);
 		}
 	}
 
 	// Follow the road (never auto-tune/play while held at the Drive-In).
 	$effect(() => {
 		const next = uri;
-		if (hold || !controller || !next || next === untrack(() => loadedUri)) return;
+		const nextSeek = startAt ?? 0;
+		if (hold || !controller || !ready || !next || next === untrack(() => loadedUri)) return;
 		const t = setTimeout(() => {
-			if (!hold) tune(next);
+			if (!hold) tune(next, nextSeek);
 		}, SETTLE_MS);
 		return () => clearTimeout(t);
 	});
@@ -133,26 +184,38 @@
 	$effect(() => {
 		if (hold) {
 			if (!wasHeld) {
-				resumeAfterHold = listening || playing;
+				resumeAfterHold = resumeAfterHold || listening || playing;
 				wasHeld = true;
 			}
 			playAfterLoad = false;
 			pendingStart = false;
 			needsTap = false;
-			clearTimeout(tapTimer);
-			clearTimeout(fallbackTimer);
+			clearPlayTimers();
 			controller?.pause();
 		} else if (wasHeld) {
 			wasHeld = false;
-			if (resumeAfterHold) {
+			const next = untrack(() => uri);
+			const nextSeek = untrack(() => startAt ?? 0);
+			if (resumeAfterHold || listening) {
 				listening = true;
 				resumeAfterHold = false;
-				const next = untrack(() => uri);
-				if (controller && next && next !== untrack(() => loadedUri)) {
-					tune(next);
-				} else {
-					requestPlay();
+				if (controller && ready && next && next !== untrack(() => loadedUri)) {
+					tune(next, nextSeek);
+				} else if (!playing) {
+					if (nextSeek > 0) {
+						pendingSeek = nextSeek;
+						seekAttempts = 0;
+						lastSeekAt = 0;
+					}
+					// Short yield so the iframe paints visible before play() fires
+					clearTimeout(playDelayTimer);
+					playDelayTimer = setTimeout(() => {
+						if (listening && !playing && !hold) firePlayOnce();
+					}, 180);
 				}
+			} else if (controller && ready && next && next !== untrack(() => loadedUri)) {
+				// Even if not playing yet, cue the billboard we arrived at
+				tune(next, nextSeek);
 			}
 		}
 	});
@@ -176,17 +239,23 @@
 						(c) => {
 						if (cancelled) return c.destroy();
 						loadedUri = first;
+						pendingSeek = untrack(() => startAt ?? 0);
 						c.addListener('ready', () => {
 							ready = true;
 							failed = '';
-							if (pendingStart) {
+							if (pendingStart && !hold) {
 								pendingStart = false;
-								requestPlay();
+								firePlayOnce();
+							} else if (hold) {
+								c.pause();
 							}
 						});
 						c.addListener('playback_update', (e) => {
-							const { isPaused, isBuffering, duration, position } = e.data;
-							if (switching && duration > 0 && !isBuffering) switching = false;
+							const { isPaused, isBuffering, duration, position, playingURI } = e.data;
+							const sinceSwitch = performance.now() - switchedAt;
+							// Ignore stale events belonging to the previous track right after loadUri()
+							if (playingURI && loadedUri && playingURI !== loadedUri) return;
+
 							if (!isPaused) {
 								// Never let Spotify play while held (e.g. Drive-In billboard is on screen)
 								if (hold) {
@@ -198,18 +267,52 @@
 								listening = true;
 								needsTap = false;
 								playAfterLoad = false;
-								clearTimeout(tapTimer);
+								clearPlayTimers();
+								// Seek once audio is actually advancing (not still buffering at 0ms)
+								if (pendingSeek > 0 && !isBuffering && duration > 0 && position > 0) {
+									// If we're at or past the target (e.g. via loadUri startAt or prior seek), we're done
+									if (position >= (pendingSeek - 2) * 1000) {
+										pendingSeek = 0;
+									} else if (duration <= (pendingSeek + 3) * 1000) {
+										// Logged-out 30s preview is shorter than startSeconds; let Spotify's preview play
+										pendingSeek = 0;
+									} else if (seekAttempts < 2 && performance.now() - lastSeekAt > 450) {
+										seekAttempts++;
+										lastSeekAt = performance.now();
+										c.seek?.(pendingSeek);
+										if (seekAttempts >= 2) pendingSeek = 0;
+									}
+								}
 								return;
 							}
 							const wasPlaying = playing;
 							playing = false;
-							if (playAfterLoad && !hold && !switching && duration > 0 && !isBuffering) {
+
+							// Wait for the NEW track to be loaded before calling play() ONCE
+							const isNewTrackConfirmed = playingURI
+								? playingURI === loadedUri && sinceSwitch >= 120
+								: sinceSwitch >= SWITCH_MIN_MS;
+							if (playAfterLoad && !hold && duration > 0 && !isBuffering && isNewTrackConfirmed) {
 								playAfterLoad = false;
-								requestPlay();
+								clearTimeout(fallbackTimer);
+								clearTimeout(playDelayTimer);
+								playDelayTimer = setTimeout(() => {
+									if (listening && !playing && !hold) firePlayOnce();
+								}, 120);
 								return;
 							}
-							// a pause in the middle of a song is the visitor saying "quiet"
-							if (wasPlaying && !hold && !switching && !playAfterLoad && position < duration - 1500) {
+
+							// Only treat a pause as an explicit user "quiet" if well outside track switching & mid-song
+							if (
+								wasPlaying &&
+								!hold &&
+								!isBuffering &&
+								!playAfterLoad &&
+								sinceSwitch > SWITCH_GRACE_MS &&
+								position > 500 &&
+								duration > 0 &&
+								position < duration - 1500
+							) {
 								listening = false;
 							}
 						});
@@ -237,8 +340,7 @@
 			cancelled = true;
 			stop?.();
 			clearTimeout(timeout);
-			clearTimeout(tapTimer);
-			clearTimeout(fallbackTimer);
+			clearPlayTimers();
 			untrack(() => controller)?.destroy();
 		};
 	});

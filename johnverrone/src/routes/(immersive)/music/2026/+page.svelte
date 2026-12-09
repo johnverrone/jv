@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { music2026 as data } from '$lib/music/2026';
-	import type { Drive, DriveFrame } from '$lib/music/lastcall/scene';
+	import {
+		DRIVEIN_EMBED_H,
+		DRIVEIN_EMBED_W,
+		type Drive,
+		type DriveFrame
+	} from '$lib/music/lastcall/scene';
 	import {
 		driveInStop,
 		hasDriveIn,
@@ -47,15 +52,18 @@
 		progress: 0,
 		segment: 0,
 		focusIndex: -1,
+		activeTrackIndex: 0,
 		focus: 0,
 		mph: 0,
 		dawn: 0,
 		intro: 0,
 		driveIn: 0,
+		driveInMatrix: null,
 		inTunnel: false,
 		passingCar: 0,
 		ignited: false
 	});
+	let hoveringSign = $state(false);
 	let rolling = $state(false);
 	let stereo: ReturnType<typeof Stereo> | undefined = $state();
 	let vo: ReturnType<typeof VoiceOverIntro> | undefined = $state();
@@ -77,9 +85,7 @@
 	let cruiseLast = 0;
 	let cruiseY = 0;
 
-	let lastFocus = $state(-1);
-	const current = $derived(lastFocus >= 0 ? road[lastFocus] : null);
-	const focusedTrack = $derived(f.focusIndex >= 0 && f.focus > 0.35 ? road[f.focusIndex] : null);
+	const current = $derived(f.activeTrackIndex >= 0 ? (road[f.activeTrackIndex] ?? null) : null);
 	const activeNoteTrack = $derived(noteIndex !== null ? (road[noteIndex] ?? null) : null);
 
 	const trackUri = (t: Track) => {
@@ -103,6 +109,9 @@
 		return t * t * (3 - 2 * t);
 	};
 	const driveInOpacity = $derived(smooth(0.1, 0.6, f.driveIn));
+	const onSongHighway = $derived(
+		f.segment >= (showOnRoad ? 1.5 : 0.45) && outroOpacity < 0.85
+	);
 	const drivingHudVisible = $derived(introOpacity < 0.45 && outroOpacity < 0.85);
 
 	function scrollToStop(stopIdx: number, instant = false) {
@@ -123,17 +132,33 @@
 		envUnlocked = true;
 	}
 
-	/** Turn the key: ignition + wiper sweep + stereo start, then pull onto the highway to Mile 22. */
+	/** Turn the key: ignition + wiper sweep, arm stereo for after the Drive-In, then pull up to Stop 1. */
 	function startTheCar() {
 		vo?.pause();
 		unlockEnv();
 		ambienceAudio?.playIgnition();
 		driveRef?.triggerIgnition();
+		// Arm Spotify now (stays silently held through the Drive-In, then auto-plays at Mile 22 even if manually scrolled)
 		stereo?.start();
 		// Give the headlights & wipers a brief cinematic beat before pulling off the curb
 		setTimeout(() => {
 			scrollToStop(1);
 		}, 480);
+	}
+
+	/** Leave the Drive-In with a fresh user gesture, arm Spotify, and engage Cruise Control. */
+	function startSongCountdown() {
+		rolling = false;
+		unlockEnv();
+		driveRef?.triggerIgnition();
+		stereo?.start();
+		// Kick straight into Cruise Control (with a brisk initial pull-out from the Drive-In onto Mile 22)
+		if (!cruising) {
+			cruising = true;
+			cruiseY = window.scrollY;
+			cruiseLast = performance.now();
+			cruiseRaf = requestAnimationFrame(cruiseTick);
+		}
 	}
 
 	function stopCruise() {
@@ -144,7 +169,7 @@
 
 	/**
 	 * Continuous cruise control: never stops moving — glides smoothly between signs
-	 * and gently eases down as it passes through each song or the drive-in.
+	 * and gently eases down as it passes through each song so you can vibe & read.
 	 */
 	function cruiseTick(now: number) {
 		if (!cruising) return;
@@ -156,12 +181,14 @@
 			stopCruise();
 			return;
 		}
-		// Gently slow down while gliding through a billboard or the drive-in, never stopping
+		// Brisk pull-out when leaving the Drive-In toward Mile 22, then relaxed continuous highway cruise
+		const pullingOutOfDriveIn = showOnRoad && f.segment < 1.82;
 		const dwell = Math.max(f.focus, f.driveIn);
-		const segsPerSec = 0.145 * (1 - 0.36 * dwell);
+		const segsPerSec = pullingOutOfDriveIn ? 0.36 : 0.105 * (1 - 0.48 * dwell);
 		const pxPerSec = (max / SEGMENTS) * segsPerSec;
 		cruiseY = Math.min(max, cruiseY + pxPerSec * dt);
-		window.scrollTo(0, cruiseY);
+		window.scrollTo({ top: cruiseY, behavior: 'instant' });
+		driveRef?.setProgress(cruiseY / max);
 		cruiseRaf = requestAnimationFrame(cruiseTick);
 	}
 
@@ -174,6 +201,9 @@
 		if (!f.ignited) {
 			ambienceAudio?.playIgnition();
 			driveRef?.triggerIgnition();
+		}
+		if (onSongHighway && !playing) {
+			stereo?.start();
 		}
 		cruising = true;
 		cruiseY = window.scrollY;
@@ -252,6 +282,10 @@
 		};
 
 		const onScroll = () => {
+			// If the user dragged the scrollbar or used arrow/page keys during Cruise, hand control back cleanly
+			if (cruising && Math.abs(window.scrollY - cruiseY) > 18) {
+				stopCruise();
+			}
 			readScroll();
 		};
 
@@ -270,6 +304,11 @@
 				(e.clientX / window.innerWidth) * 2 - 1,
 				(e.clientY / window.innerHeight) * 2 - 1
 			);
+			if (onSongHighway && !tabOpen && noteIndex === null) {
+				hoveringSign = driveRef?.pickSign(e.clientX, e.clientY) !== null;
+			} else {
+				hoveringSign = false;
+			}
 		};
 
 		// Tap-to-inspect billboard raycast (distinguish clean taps from scroll drags)
@@ -283,12 +322,16 @@
 		};
 		const onTapEnd = (e: PointerEvent) => {
 			if (tabOpen || noteIndex !== null || introOpacity > 0.5) return;
-			// Ignore taps on UI buttons/links/inputs
+			// Ignore taps on UI buttons/links/inputs/overlays
 			const targetEl = e.target as HTMLElement | null;
-			if (targetEl && targetEl.closest('button, a, input, aside, nav, header, .stereo')) return;
+			if (
+				targetEl &&
+				targetEl.closest('button, a, input, aside, nav, header, .stereo, .drivein-stage')
+			)
+				return;
 			const dist = Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY);
 			const dt = performance.now() - tapStartT;
-			if (dist < 10 && dt < 360) {
+			if (dist < 14 && dt < 420) {
 				const hit = driveRef?.pickSign(e.clientX, e.clientY);
 				if (hit !== null && hit !== undefined) {
 					noteIndex = hit;
@@ -318,7 +361,6 @@
 				quality: lowPower ? 'low' : 'high',
 				onFrame: (frame) => {
 					f = frame;
-					if (frame.focusIndex >= 0 && frame.focus > 0.05) lastFocus = frame.focusIndex;
 					ambienceAudio?.update({
 						mph: frame.mph,
 						intro: frame.intro,
@@ -395,7 +437,12 @@
 
 <div class="lastcall" class:flat={mode === 'flat'}>
 	{#if mode !== 'flat'}
-		<canvas bind:this={canvas} class="stage" aria-hidden="true"></canvas>
+		<canvas
+			bind:this={canvas}
+			class="stage"
+			class:clickable={hoveringSign}
+			aria-hidden="true"
+		></canvas>
 		<div class="scroll-track" style:height={`${SEGMENTS * 115 + 100}vh`}></div>
 
 		<header class="topbar">
@@ -461,23 +508,20 @@
 			</div>
 		{/if}
 
-		<!-- The car stereo: compact 80px on phones, paused & hidden whenever the Drive-In is on screen -->
+		<!-- The car stereo: stays silent & hidden through the intro and Drive-In, active for the 22-song countdown -->
 		<Stereo
 			bind:this={stereo}
 			bind:playing
 			uri={dialTrack ? trackUri(dialTrack) : null}
 			label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
-			hold={rolling || f.driveIn > 0.06}
-			visible={introOpacity < 0.5 &&
-				outroOpacity < 0.92 &&
-				driveInOpacity < 0.35 &&
-				!tabOpen &&
-				noteIndex === null}
+			startAt={dialTrack?.startSeconds ?? 0}
+			hold={rolling || introOpacity > 0.45 || f.driveIn > 0.06 || (showOnRoad && f.segment < 1.5)}
+			visible={onSongHighway && !tabOpen && noteIndex === null}
 		/>
 
-		<!-- Minimal Cruise autoplay toggle + Note pill -->
-		{#if drivingHudVisible && driveInOpacity < 0.35}
-			<nav class="drive-nav" aria-label="Highway controls">
+		<!-- Minimal standalone Cruise autoplay toggle (tap billboards directly for notes) -->
+		{#if onSongHighway}
+			<nav class="drive-nav" aria-label="Highway cruise control">
 				<button
 					type="button"
 					class="mono nav-btn cruise"
@@ -487,16 +531,6 @@
 				>
 					<i></i>{cruising ? 'Cruising' : 'Cruise'}
 				</button>
-				{#if focusedTrack}
-					<button
-						type="button"
-						class="mono nav-btn note-pill"
-						style:--accent={focusedTrack.accent}
-						onclick={() => (noteIndex = f.focusIndex)}
-					>
-						Note
-					</button>
-				{/if}
 			</nav>
 		{/if}
 
@@ -522,25 +556,81 @@
 			{/if}
 
 			<div class="intro-actions">
-				{#if dialTrack}
-					<button class="mono key" onclick={startTheCar} disabled={introOpacity < 0.5}>
-						<SpotifyIcon aria-hidden="true" /> turn the key · music on
-					</button>
-				{/if}
+				<button class="mono key" onclick={startTheCar} disabled={introOpacity < 0.5}>
+					{#if !showOnRoad}
+						<SpotifyIcon aria-hidden="true" />
+					{/if}
+					{showOnRoad ? 'turn the key · pull out →' : 'turn the key · music on'}
+				</button>
 				<p class="mono hint">or scroll to drive <span>↓</span></p>
 			</div>
 		</section>
 
 		{#if show && showOnRoad}
+			<!-- YouTube player projected pixel-for-pixel inside the 3D Drive-In screen quad -->
+			{#if show.youtubeId && f.driveInMatrix}
+				<div
+					class="drivein-stage"
+					style:width={`${DRIVEIN_EMBED_W}px`}
+					style:height={`${DRIVEIN_EMBED_H}px`}
+					style:transform={f.driveInMatrix}
+					style:opacity={driveInOpacity}
+					style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
+				>
+					{#if rolling}
+						<iframe
+							src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&rel=0&playsinline=1${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
+							title={`${show.title}: ${show.artist} at ${show.venue}`}
+							allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+							allowfullscreen
+						></iframe>
+					{:else}
+						<button
+							class="poster in-world"
+							onclick={() => {
+								rolling = true;
+								// Arm Spotify silently so scrolling past Bieberchella afterwards auto-starts Mile 22
+								stereo?.start();
+							}}
+							aria-label={`Play ${show.title}`}
+						>
+							<img
+								src={show.poster ?? `https://i.ytimg.com/vi/${show.youtubeId}/hqdefault.jpg`}
+								alt=""
+								loading="lazy"
+								onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+							/>
+							<span class="play" aria-hidden="true">▶</span>
+						</button>
+					{/if}
+				</div>
+			{/if}
+
+			<!-- Compact caption bar tucked cleanly below the 3D Drive-In screen -->
 			<aside
-				class="drivein"
+				class="drivein-bar"
 				aria-label="Live performance of the year"
 				style:opacity={driveInOpacity}
-				style:transform={`translateY(${(1 - driveInOpacity) * 18}px)`}
+				style:transform={`translateY(${(1 - driveInOpacity) * 16}px)`}
 				style:visibility={driveInOpacity < 0.01 ? 'hidden' : 'visible'}
 				style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
 			>
-				{@render showCard(show)}
+				<div class="drivein-copy">
+					<p class="mono eyebrow">
+						<span class="tonight">tonight only</span> live performance of the year
+					</p>
+					<div class="drivein-title-row">
+						<h2>{show.title}</h2>
+						<span class="mono meta">{show.artist} · {show.venue}</span>
+					</div>
+					<p class="note">{show.note}</p>
+				</div>
+				<div class="drivein-actions">
+					<button type="button" class="mono next-songs" onclick={startSongCountdown}>
+						<SpotifyIcon aria-hidden="true" /> Start the Songs →
+					</button>
+					<a class="mono watch" href={show.link} target="_blank" rel="noreferrer">YouTube ↗</a>
+				</div>
 			</aside>
 		{/if}
 
@@ -641,7 +731,7 @@
 		<div class="screen">
 			{#if rolling}
 				<iframe
-					src={`https://www.youtube-nocookie.com/embed/${s.youtubeId}?autoplay=1&rel=0&playsinline=1`}
+					src={`https://www.youtube-nocookie.com/embed/${s.youtubeId}?autoplay=1&rel=0&playsinline=1${s.startSeconds ? `&start=${s.startSeconds}` : ''}`}
 					title={`${s.title}: ${s.artist} at ${s.venue}`}
 					allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
 					allowfullscreen
@@ -695,6 +785,9 @@
 		height: 100vh;
 		height: 100lvh;
 		display: block;
+		cursor: default;
+	}
+	.stage.clickable {
 		cursor: pointer;
 	}
 
@@ -894,11 +987,6 @@
 	.nav-btn.cruise.on i {
 		background: #ffb13b;
 		box-shadow: 0 0 8px #ffb13b;
-	}
-	.nav-btn.note-pill {
-		border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-		background: color-mix(in srgb, var(--accent) 18%, transparent);
-		color: #fff6ec;
 	}
 
 	/* intro with contrast scrim so copy pops over the warm bar windows */
@@ -1141,22 +1229,139 @@
 		text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent);
 	}
 
-	/* drive-in */
-	.drivein {
+	/* 3D-projected Drive-In screen overlay (locked onto the WebGL cinema screen quad) */
+	.drivein-stage {
 		position: fixed;
-		right: clamp(16px, 4vw, 56px);
-		bottom: clamp(16px, 4vh, 44px);
-		width: min(420px, calc(100vw - 32px));
-		padding: 16px 16px 14px;
-		background: rgb(10 6 14 / 0.78);
+		left: 0;
+		top: 0;
+		transform-origin: 0 0;
+		z-index: 4;
+		overflow: hidden;
+		border-radius: 3px;
+		background: transparent;
+		will-change: transform, opacity;
+	}
+	.drivein-stage iframe {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		border: 0;
+		background: #000;
+	}
+	.poster.in-world {
+		background: rgb(14 6 22 / 0.25);
+	}
+	.poster.in-world img {
+		opacity: 0.78;
+		filter: saturate(0.95) brightness(0.9);
+	}
+	.poster.in-world:hover img,
+	.poster.in-world:focus-visible img {
+		opacity: 0.95;
+		filter: none;
+	}
+	.poster.in-world .play {
+		width: 78px;
+		height: 78px;
+		font-size: 1.8rem;
+	}
+
+	/* Compact bottom caption bar beneath the 3D Drive-In screen */
+	.drivein-bar {
+		position: fixed;
+		left: 50%;
+		bottom: calc(clamp(16px, 3.5vh, 34px) + env(safe-area-inset-bottom, 0px));
+		translate: -50% 0;
+		width: min(760px, calc(100vw - 24px));
+		padding: 14px 18px;
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 16px;
+		background: rgb(10 6 14 / 0.8);
 		backdrop-filter: blur(12px);
-		border: 1px solid rgb(255 178 74 / 0.45);
+		border: 1px solid rgb(255 178 74 / 0.4);
 		border-radius: 14px;
 		box-shadow:
-			0 0 0 1px rgb(255 61 154 / 0.18),
-			0 0 40px rgb(255 61 154 / 0.2);
+			0 0 0 1px rgb(255 61 154 / 0.16),
+			0 16px 40px rgb(0 0 0 / 0.58);
 		z-index: 5;
 		will-change: opacity, transform;
+	}
+	.drivein-copy {
+		min-width: 0;
+	}
+	.drivein-bar .eyebrow {
+		color: #ffb24a;
+		font-size: 0.64rem;
+		margin-bottom: 3px;
+	}
+	.drivein-title-row {
+		display: flex;
+		align-items: baseline;
+		flex-wrap: wrap;
+		gap: 4px 12px;
+	}
+	.drivein-bar h2 {
+		font-family: var(--neon);
+		font-weight: 400;
+		font-size: clamp(1.8rem, 4.5vw, 2.4rem);
+		line-height: 1;
+		margin: 0;
+		color: #ff3d9a;
+		text-shadow:
+			0 0 8px #ff3d9a,
+			0 0 24px rgb(255 61 154 / 0.55);
+	}
+	.drivein-bar .meta {
+		color: var(--ink-dim);
+		font-size: 0.66rem;
+	}
+	.drivein-bar .note {
+		font-family: 'Fira Sans', sans-serif;
+		color: rgba(244, 237, 230, 0.86);
+		font-size: 0.86rem;
+		line-height: 1.38;
+		margin: 5px 0 0;
+	}
+	.drivein-actions {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 8px;
+		flex-shrink: 0;
+	}
+	.next-songs {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		padding: 10px 14px;
+		border-radius: 999px;
+		border: 1px solid rgb(30 215 96 / 0.72);
+		background: rgb(6 18 12 / 0.82);
+		color: #fff6ec;
+		font-size: 0.66rem;
+		letter-spacing: 0.11em;
+		cursor: pointer;
+		white-space: nowrap;
+		box-shadow: 0 0 22px rgb(30 215 96 / 0.24);
+	}
+	.next-songs :global(svg) {
+		width: 14px;
+		height: 14px;
+		color: #1ed760;
+	}
+	.next-songs:hover {
+		background: rgb(30 215 96 / 0.18);
+	}
+
+	/* drive-in (flat fallback card) */
+	.drivein {
+		padding: 16px 16px 14px;
+		background: rgb(10 6 14 / 0.78);
+		border: 1px solid rgb(255 178 74 / 0.45);
+		border-radius: 14px;
 	}
 	.drivein .eyebrow {
 		color: #ffb24a;
@@ -1240,7 +1445,11 @@
 	}
 	.watch {
 		color: #3ff0ff;
-		font-size: 0.72rem;
+		font-size: 0.68rem;
+		text-decoration: none;
+	}
+	.watch:hover {
+		text-decoration: underline;
 	}
 	.flat-show {
 		position: static;
@@ -1277,30 +1486,27 @@
 		.dash .mph {
 			display: none;
 		}
-		/* Stack slim nav pill right above the compact 80px Spotify dock */
+		/* Stack slim Cruise pill right above the compact 80px Spotify dock */
 		.drive-nav {
 			left: 50%;
 			right: auto;
 			transform: translateX(-50%);
 			bottom: calc(98px + env(safe-area-inset-bottom, 0px));
 		}
-		/* Compact bottom-docked drive-in card so the glowing 3D concert screen shines above it */
-		.drivein:not(.flat-show) {
-			left: 12px;
-			right: 12px;
+		.drivein-bar {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 10px;
+			padding: 12px 14px;
 			bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-			width: auto;
-			padding: 12px 14px 12px;
 		}
-		.drivein:not(.flat-show) .screen {
-			max-height: 158px;
+		.drivein-bar .note {
+			font-size: 0.82rem;
 		}
-		.drivein:not(.flat-show) h2 {
-			font-size: 1.85rem;
-		}
-		.drivein:not(.flat-show) .note {
-			font-size: 0.84rem;
-			margin: 8px 0 4px;
+		.drivein-actions {
+			flex-direction: row;
+			justify-content: space-between;
+			align-items: center;
 		}
 	}
 </style>

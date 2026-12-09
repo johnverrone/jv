@@ -72,6 +72,8 @@ export interface DriveInScene {
 	dwellZ: number;
 	/** World position of the screen center, for the camera to look at. */
 	screen: THREE.Vector3;
+	/** World-space 4 corners [TL, TR, BR, BL] of the 16:9 screen quad for CSS projection. */
+	corners: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 	/** Terrain is flattened around this. */
 	clearing: { x: number; z: number; r: number };
 	parts: NeonPart[];
@@ -82,56 +84,84 @@ export function buildDriveIn(
 	scene: THREE.Scene,
 	show: DriveIn,
 	centerZ: number,
-	dark: THREE.Material
+	dark: THREE.Material,
+	laneX = 1.9
 ): DriveInScene {
-	const LAT = -46;
+	const dwellZ = centerZ + 28;
+	const LAT = -23;
 	const c = along(centerZ, LAT);
+	const viewer = along(dwellZ, laneX);
 	const lot = new THREE.Group();
 	lot.position.set(c.x, 0, c.z);
-	// face the screen back toward the road and the approaching car
-	lot.rotation.y = c.heading + 0.9;
+	// Orient the drive-in screen directly toward the car at the dwell stop for crisp video viewing
+	lot.rotation.y = Math.atan2(viewer.x - c.x, viewer.z - c.z);
 	scene.add(lot);
 
-	/* screen */
-	const W = 24;
-	const H = 10.5;
+	/* 16:9 cinema screen */
+	const W = 22.4;
+	const H = 12.6;
+	const screenY = 2.8 + H / 2;
+	const screenZ = -12;
 	const screenMat = new THREE.ShaderMaterial({
 		...screenShader,
 		uniforms: THREE.UniformsUtils.clone(screenShader.uniforms),
 		toneMapped: false
 	});
 	const screen = new THREE.Mesh(new THREE.PlaneGeometry(W, H), screenMat);
-	screen.position.set(0, 3 + H / 2, -18);
+	screen.position.set(0, screenY, screenZ);
 	lot.add(screen);
-	const frame = new THREE.Mesh(new THREE.BoxGeometry(W + 1, H + 1, 0.5), dark);
-	frame.position.set(0, 3 + H / 2, -18.3);
+	const frame = new THREE.Mesh(new THREE.BoxGeometry(W + 1.1, H + 1.1, 0.55), dark);
+	frame.position.set(0, screenY, screenZ - 0.32);
 	lot.add(frame);
-	for (const x of [-W / 2 + 2, 0, W / 2 - 2]) {
-		const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.4, 0.5), dark);
-		leg.position.set(x, 1.7, -18.4);
+	// Neon perimeter glow framing the cinema screen
+	const borderMat = neonMat(0xff3d9a);
+	const bw = W / 2 + 0.35;
+	const bh = H / 2 + 0.35;
+	const border = neonStrokes(
+		[
+			{
+				pts: [
+					[-bw, -bh],
+					[bw, -bh],
+					[bw, bh],
+					[-bw, bh]
+				],
+				closed: true
+			}
+		],
+		borderMat,
+		0.075
+	);
+	border.position.set(0, screenY, screenZ + 0.08);
+	lot.add(border);
+	for (const x of [-W / 2 + 2.2, 0, W / 2 - 2.2]) {
+		const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.2, 0.55), dark);
+		leg.position.set(x, 1.5, screenZ - 0.4);
 		lot.add(leg);
 	}
 
-	/* projection booth + beam */
-	const booth = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 3), dark);
-	booth.position.set(0, 1.5, 12);
+	/* projection booth + beam (offset to the side so it never blocks the screen) */
+	const boothX = -11.5;
+	const boothZ = 10;
+	const booth = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.8, 3), dark);
+	booth.position.set(boothX, 1.4, boothZ);
 	lot.add(booth);
 	const lens = new THREE.Mesh(
 		new THREE.PlaneGeometry(0.5, 0.35),
-		new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 7), toneMapped: false })
+		new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 6), toneMapped: false })
 	);
-	lens.position.set(0, 2.2, 10.48);
-	lens.rotation.y = Math.PI;
+	lens.position.set(boothX + 1.2, 2.1, boothZ - 1.52);
+	lens.rotation.y = Math.PI + 0.42;
 	lot.add(lens);
-	const from = new THREE.Vector3(0, 2.2, 10.4);
-	const to = new THREE.Vector3(0, 3 + H / 2, -18);
+	const from = new THREE.Vector3(boothX + 1.2, 2.1, boothZ - 1.5);
+	const to = new THREE.Vector3(0, screenY, screenZ);
 	const len = from.distanceTo(to);
-	const beamGeo = new THREE.CylinderGeometry(0.15, H * 0.62, len, 32, 1, true);
+	const beamGeo = new THREE.CylinderGeometry(0.15, H * 0.48, len, 28, 1, true);
 	beamGeo.rotateX(Math.PI / 2);
 	const beamMat = new THREE.MeshBasicMaterial({
 		color: new THREE.Color(0.32, 0.34, 0.5),
 		transparent: true,
-		opacity: 0.09,
+		opacity: 0.07,
 		blending: THREE.AdditiveBlending,
 		depthWrite: false,
 		side: THREE.DoubleSide,
@@ -146,12 +176,13 @@ export function buildDriveIn(
 
 	/* parked cars facing the screen */
 	const tail = new THREE.MeshBasicMaterial({
-		color: new THREE.Color(0.9, 0.05, 0.06),
+		color: new THREE.Color(1.4, 0.06, 0.08),
 		toneMapped: false
 	});
-	for (const [row, z] of [-4, 5].entries()) {
-		for (let x = -12; x <= 12; x += 6) {
-			const jitter = Math.sin(x * 3.1 + row) * 0.6;
+	for (const [row, z] of [-2, 6].entries()) {
+		for (let x = -10; x <= 10; x += 5.5) {
+			if (row === 1 && x < -7) continue; // leave space for the projection booth
+			const jitter = Math.sin(x * 3.1 + row) * 0.5;
 			const car = new THREE.Group();
 			const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 4.4), dark);
 			body.position.y = 0.56;
@@ -163,23 +194,23 @@ export function buildDriveIn(
 			);
 			glass.position.set(0, 1.15, 1.31);
 			car.add(body, cab, glass);
-			if ((x + row * 6) % 12 === 0) {
+			if ((Math.round(x) + row * 5) % 2 === 0) {
 				for (const s of [-0.68, 0.68]) {
 					const l = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.05), tail);
 					l.position.set(s, 0.7, 2.22);
 					car.add(l);
 				}
 			}
-			car.position.set(x + jitter, 0, z + jitter * 0.5);
+			car.position.set(x + jitter, 0, z + jitter * 0.45);
 			car.rotation.y = jitter * 0.05;
 			lot.add(car);
 		}
 	}
 
-	/* marquee by the road */
-	const parts: NeonPart[] = [];
-	const mz = centerZ + 55;
-	const m = along(mz, -9.5);
+	/* marquee by the road right before you pull up */
+	const parts: NeonPart[] = [{ mat: borderMat, base: new THREE.Color(0xff3d9a), gain: 1.15 }];
+	const mz = dwellZ + 26;
+	const m = along(mz, -9.2);
 	const marquee = new THREE.Group();
 	marquee.position.set(m.x, 0, m.z);
 	marquee.rotation.y = m.heading + 0.45;
@@ -247,10 +278,18 @@ export function buildDriveIn(
 
 	lot.updateMatrixWorld(true);
 	const screenWorld = screen.getWorldPosition(new THREE.Vector3());
+	// World-space corners [TL, TR, BR, BL] of the 16:9 screen quad
+	const corners: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [
+		screen.localToWorld(new THREE.Vector3(-W / 2, H / 2, 0.04)),
+		screen.localToWorld(new THREE.Vector3(W / 2, H / 2, 0.04)),
+		screen.localToWorld(new THREE.Vector3(W / 2, -H / 2, 0.04)),
+		screen.localToWorld(new THREE.Vector3(-W / 2, -H / 2, 0.04))
+	];
 
 	return {
-		dwellZ: centerZ + 38,
+		dwellZ,
 		screen: screenWorld,
+		corners,
 		clearing: { x: c.x, z: c.z, r: 34 },
 		parts,
 		update(t, dawn) {

@@ -8,7 +8,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import type { DriveIn, Track } from '../2026';
 import { buildDriveIn } from './drivein';
-import { DRIVEIN_AFTER, hasDriveIn } from './layout';
+import { quadToMatrix3d, type ScreenPoint } from './homography';
+import { hasDriveIn } from './layout';
 import { GLASSES } from './glasses';
 import { neonMat, neonStrokes, neonText, type NeonPart } from './neon';
 import { makeRoadShader, skyShader, rainShader, gradeShader } from './shaders';
@@ -17,6 +18,10 @@ import { TUNNEL_SPACING, buildWorld } from './world';
 import { buildAmbience } from './ambience';
 import { FONTS, glowTexture, mileMarkerTexture } from './textures';
 
+/** Virtual 16:9 pixel dimensions for the CSS-projected Drive-In YouTube screen. */
+export const DRIVEIN_EMBED_W = 640;
+export const DRIVEIN_EMBED_H = 360;
+
 export interface DriveFrame {
 	/** Scroll progress 0..1 after smoothing. */
 	progress: number;
@@ -24,6 +29,8 @@ export interface DriveFrame {
 	segment: number;
 	/** Index into the countdown-ordered tracks of the sign we're at, or -1. */
 	focusIndex: number;
+	/** Index of the next upcoming sign (switches the instant you pass the previous billboard). */
+	activeTrackIndex: number;
 	/** 0..1, how centered we are on that sign. */
 	focus: number;
 	mph: number;
@@ -32,6 +39,8 @@ export interface DriveFrame {
 	intro: number;
 	/** 0..1, how centered we are on the drive-in stop. */
 	driveIn: number;
+	/** CSS matrix3d() locking the YouTube embed onto the 3D Drive-In screen quad. */
+	driveInMatrix: string | null;
 	/** True while inside the Warped Tunnel. */
 	inTunnel: boolean;
 	/** 0..1 pulse when an oncoming car passes the camera. */
@@ -62,13 +71,13 @@ export interface Drive {
 
 const LANE_X = 1.9;
 const EYE = 1.25;
+const DRIVEIN_CENTER_Z = -72;
 const FIRST_SIGN_Z = -70;
+const FIRST_SIGN_AFTER_DRIVEIN = -190;
 const SPACING = 100;
 /** The tunnel sits between these two signs, the overpass after another. */
 const TUNNEL_AFTER = 5;
 const OVERPASS_AFTER = 2;
-const DRIVEIN_GAP = 90;
-const signZ = (i: number) => FIRST_SIGN_Z - i * SPACING - (i > DRIVEIN_AFTER ? DRIVEIN_GAP : 0);
 const DWELL = 21;
 const FINALE_DWELL = 38;
 const LAMP_SPACING = 36;
@@ -232,7 +241,7 @@ function rigSign(
 
 type SignStyle = 'classic' | 'motel' | 'rooftop' | 'gantry';
 
-function buildSign(track: Track, index: number, finale: boolean): Sign {
+function buildSign(track: Track, index: number, finale: boolean, z: number): Sign {
 	const side = finale ? 0 : index % 2 === 0 ? 1 : -1;
 	const style: SignStyle = finale
 		? 'gantry'
@@ -241,7 +250,6 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 			: index % 3 === 2
 				? 'rooftop'
 				: 'classic';
-	const z = signZ(index);
 	const group = new THREE.Group();
 	const parts: NeonPart[] = [];
 	const accent = new THREE.Color(track.accent);
@@ -431,6 +439,18 @@ function buildSign(track: Track, index: number, finale: boolean): Sign {
 	group.add(drink.mesh);
 	parts.push({ mat: drink.mat, base: glassColor.clone(), gain: 0.9 });
 
+	// Subtle diegetic cue tucked beneath the mile plate, cleanly above the catwalk railing
+	const tapHint = neonText('TAP FOR NOTE', ink, {
+		font: FONTS.mono,
+		size: 52,
+		scale: 0.0042,
+		maxW: plateW + 0.35,
+		tracking: 4
+	});
+	tapHint.mesh.position.set(-W / 2 + PAD + plateW / 2, lift + 0.78, 0.22);
+	group.add(tapHint.mesh);
+	parts.push({ mat: tapHint.mat, base: ink.clone(), gain: 0.52 });
+
 	rigSign(group, parts, W, H, lift, finale ? 4 : 3);
 
 	const at = along(z, finale ? 0 : side * 11);
@@ -485,6 +505,9 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 
 	const high = opts.quality === 'high';
 	const N = opts.tracks.length;
+	const hasShow = !!(opts.driveIn && hasDriveIn(N, opts.driveIn));
+	const firstZ = hasShow ? FIRST_SIGN_AFTER_DRIVEIN : FIRST_SIGN_Z;
+	const signZ = (i: number) => firstZ - i * SPACING;
 	// the road straightens out for the sunrise; must be set before anything is placed
 	const END_Z = signZ(N - 1) - 160;
 	setEnding(END_Z);
@@ -521,33 +544,29 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	sky.renderOrder = -1;
 	scene.add(sky);
 
+	/* drive-in (first stop right after leaving the bar) */
+	const driveIn =
+		hasShow && opts.driveIn
+			? buildDriveIn(scene, opts.driveIn, DRIVEIN_CENTER_Z, DARK, LANE_X)
+			: null;
+
 	/* signs (countdown order, last one is #1 and gets the overhead gantry) */
-	const signs = opts.tracks.map((t, i) => buildSign(t, i, i === N - 1));
+	const signs = opts.tracks.map((t, i) => buildSign(t, i, i === N - 1, signZ(i)));
 	for (const s of signs) {
 		scene.add(s.group);
 		scene.add(s.markerObj);
 	}
 
-	/* camera keyframes: parked, then dwell before each sign, then sunrise */
-	const driveIn =
-		opts.driveIn && hasDriveIn(N, opts.driveIn)
-			? buildDriveIn(
-					scene,
-					opts.driveIn,
-					(signZ(DRIVEIN_AFTER) + signZ(DRIVEIN_AFTER + 1)) / 2,
-					DARK
-				)
-			: null;
-
+	/* camera keyframes: parked → drive-in (live performance) → all 22 songs → sunrise */
 	interface Stop {
 		z: number;
 		sign?: number;
 		driveIn?: boolean;
 	}
 	const stops: Stop[] = [{ z: START_Z }];
+	if (driveIn) stops.push({ z: driveIn.dwellZ, driveIn: true });
 	signs.forEach((s, i) => {
 		stops.push({ z: s.z + (i === N - 1 ? FINALE_DWELL : DWELL), sign: i });
-		if (driveIn && i === DRIVEIN_AFTER) stops.push({ z: driveIn.dwellZ, driveIn: true });
 	});
 	stops.push({ z: END_Z });
 	const SEGMENTS = stops.length - 1;
@@ -992,19 +1011,25 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			yaw += dy * (phone ? 1 : 0.8) * focus;
 			const up = Math.min(0.14, Math.atan2(s.center.y - EYE, Math.hypot(dx, dz)));
 			pitch += up * (phone ? 0.92 : 0.75) * focus;
-			// Leave extra breathing room around the wider overhead #1 gantry on portrait phones
-			zoom = (phone ? (s.side === 0 ? 0.06 : 0.2) : 0.16) * focus;
+			// Leave comfortable edge margin around signs (and extra around the wide #1 gantry) on portrait phones
+			zoom = (phone ? (s.side === 0 ? 0.06 : 0.13) : 0.16) * focus;
 			targetMood.copy(s.accent);
 		} else if (stop?.driveIn && driveIn) {
 			driveInFocus = near;
 			const here = along(z, lat);
-			const look = Math.atan2(-(driveIn.screen.x - here.x), -(driveIn.screen.z - here.z));
+			const dx = driveIn.screen.x - here.x;
+			const dz = driveIn.screen.z - here.z;
+			const dist = Math.hypot(dx, dz);
+			const look = Math.atan2(-dx, -dz);
 			let dy = look - yaw;
 			dy = Math.atan2(Math.sin(dy), Math.cos(dy));
 			const phone = camera.aspect < 0.8;
-			// on phones, frame the drive-in screen cleanly in the upper half above the compact video sheet
-			yaw += dy * (phone ? 0.96 : 0.72) * near;
-			pitch += (phone ? -0.04 : 0.07) * near;
+			yaw += dy * (phone ? 1.0 : 0.96) * near;
+			const screenPitch = Math.atan2(driveIn.screen.y - EYE, dist);
+			// Aim slightly below the screen on phones so the 16:9 cinema sits in the upper half above the info bar
+			pitch += (screenPitch - (phone ? 0.14 : 0.045)) * near;
+			// Zoom in on desktop for a big cinema screen; keep phone wide enough so 16:9 fits edge-to-edge
+			zoom = (phone ? 0.06 : 0.32) * near;
 			targetMood.set(0xff3d9a);
 		}
 		moodColor.lerp(targetMood, 1 - Math.exp(-dt * 2.4));
@@ -1123,15 +1148,52 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 
 		composer.render(dt);
 
+		// Project the 3D Drive-In screen's 4 corners to a CSS matrix3d() so the YouTube embed fits inside it
+		let driveInMatrix: string | null = null;
+		if (driveIn && driveInFocus > 0.02) {
+			camera.updateMatrixWorld();
+			const cw = canvas.clientWidth || window.innerWidth;
+			const ch = canvas.clientHeight || window.innerHeight;
+			const pts: ScreenPoint[] = [];
+			let valid = true;
+			const tmp = new THREE.Vector3();
+			for (const corner of driveIn.corners) {
+				tmp.copy(corner).project(camera);
+				if (tmp.z < -1 || tmp.z > 1) {
+					valid = false;
+					break;
+				}
+				pts.push([(tmp.x * 0.5 + 0.5) * cw, (-tmp.y * 0.5 + 0.5) * ch]);
+			}
+			if (valid && pts.length === 4) {
+				driveInMatrix = quadToMatrix3d(
+					DRIVEIN_EMBED_W,
+					DRIVEIN_EMBED_H,
+					pts as [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint]
+				);
+			}
+		}
+
+		// Active soundtrack index: switches to the next song the instant you pass the previous billboard
+		let activeTrackIndex = signs.length > 0 ? signs.length - 1 : -1;
+		for (let i = 0; i < signs.length; i++) {
+			if (z > signs[i].z) {
+				activeTrackIndex = i;
+				break;
+			}
+		}
+
 		opts.onFrame({
 			progress,
 			segment: u,
 			focusIndex,
+			activeTrackIndex,
 			focus,
 			mph,
 			dawn,
 			intro,
 			driveIn: driveInFocus,
+			driveInMatrix,
 			inTunnel,
 			passingCar,
 			ignited: ignitionAt !== null
