@@ -391,12 +391,21 @@
 		}
 	}
 
+	function disableYtCaptions() {
+		// Unload YouTube's auto-enabled captions module (especially when muted on iOS)
+		// without preventing the viewer from turning CC back on manually.
+		sendYtCommand('unloadModule', ['captions']);
+		sendYtCommand('unloadModule', ['cc']);
+	}
+
 	function onYtLoad() {
 		try {
 			ytIframe?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
 		} catch {
 			// ignore
 		}
+		disableYtCaptions();
+		setTimeout(disableYtCaptions, 500);
 		if (globalMuted) {
 			sendYtCommand('mute');
 			ytMuted = true;
@@ -686,7 +695,7 @@
 					<iframe
 						bind:this={ytIframe}
 						onload={onYtLoad}
-						src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&mute=${ytAutoStartMuted ? 1 : 0}&rel=0&playsinline=1&enablejsapi=1${ytOrigin ? `&origin=${encodeURIComponent(ytOrigin)}` : ''}${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
+						src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&mute=${ytAutoStartMuted ? 1 : 0}&rel=0&playsinline=1&cc_load_policy=0&iv_load_policy=3&enablejsapi=1${ytOrigin ? `&origin=${encodeURIComponent(ytOrigin)}` : ''}${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
 						title={`${show.title}: ${show.artist} at ${show.venue}`}
 						allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
 						allowfullscreen
@@ -800,26 +809,42 @@
 
 				<div class="audio-channel">
 					<div class="audio-row">
-						<span class="mono">Music · {effectiveMusicMuted ? '0' : Math.round(musicVolume * 100)}%</span>
-						<button type="button" class="mono mute-btn" onclick={toggleMusicMute}>
+						{#if isIOSClient}
+							<span class="mono">Music</span>
+						{:else}
+							<span class="mono">Music · {effectiveMusicMuted ? '0' : Math.round(musicVolume * 100)}%</span>
+						{/if}
+						<button
+							type="button"
+							class="mono mute-btn"
+							class:is-muted={effectiveMusicMuted}
+							onclick={toggleMusicMute}
+						>
 							{effectiveMusicMuted ? 'Unmute' : 'Mute'}
 						</button>
 					</div>
-					<input
-						type="range"
-						min="0"
-						max="1"
-						step="0.02"
-						value={effectiveMusicMuted ? 0 : musicVolume}
-						oninput={(e) => setMusicVol(Number((e.currentTarget as HTMLInputElement).value))}
-						aria-label="Music volume"
-					/>
+					{#if !isIOSClient}
+						<input
+							type="range"
+							min="0"
+							max="1"
+							step="0.02"
+							value={effectiveMusicMuted ? 0 : musicVolume}
+							oninput={(e) => setMusicVol(Number((e.currentTarget as HTMLInputElement).value))}
+							aria-label="Music volume"
+						/>
+					{/if}
 				</div>
 
 				<div class="audio-channel">
 					<div class="audio-row">
 						<span class="mono">Road &amp; Rain SFX · {effectiveEnvMuted ? '0' : Math.round(envVolume * 100)}%</span>
-						<button type="button" class="mono mute-btn" onclick={toggleEnvMute}>
+						<button
+							type="button"
+							class="mono mute-btn"
+							class:is-muted={effectiveEnvMuted}
+							onclick={toggleEnvMute}
+						>
 							{effectiveEnvMuted ? 'Unmute' : 'Mute'}
 						</button>
 					</div>
@@ -833,12 +858,6 @@
 						aria-label="Road and rain SFX volume"
 					/>
 				</div>
-
-				{#if isIOSClient}
-					<p class="audio-note">
-						On iOS, your phone volume controls music level; Mute All works here.
-					</p>
-				{/if}
 			</div>
 		{/if}
 
@@ -1079,7 +1098,7 @@
 		<div class="screen">
 			{#if rolling}
 				<iframe
-					src={`https://www.youtube-nocookie.com/embed/${s.youtubeId}?autoplay=1&rel=0&playsinline=1${s.startSeconds ? `&start=${s.startSeconds}` : ''}`}
+					src={`https://www.youtube-nocookie.com/embed/${s.youtubeId}?autoplay=1&rel=0&playsinline=1&cc_load_policy=0&iv_load_policy=3${s.startSeconds ? `&start=${s.startSeconds}` : ''}`}
 					title={`${s.title}: ${s.artist} at ${s.venue}`}
 					allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
 					allowfullscreen
@@ -1293,13 +1312,6 @@
 		width: 100%;
 		accent-color: #ffb13b;
 		cursor: pointer;
-	}
-	.audio-note {
-		font-family: 'Fira Sans', sans-serif;
-		font-size: 0.72rem;
-		line-height: 1.35;
-		color: rgba(244, 237, 230, 0.62);
-		margin: 10px 0 0;
 	}
 
 	/* Interactive top-to-bottom road map pointing toward upcoming stops */
