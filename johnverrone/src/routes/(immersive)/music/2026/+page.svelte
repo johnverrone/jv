@@ -15,8 +15,8 @@
 	} from '$lib/music/lastcall/layout';
 	import { createAmbienceAudio, type AmbienceAudio } from '$lib/music/lastcall/ambienceAudio';
 	import Stereo from '$lib/music/lastcall/Stereo.svelte';
+	import MobileStereo from '$lib/music/lastcall/MobileStereo.svelte';
 	import VoiceOverIntro from '$lib/music/lastcall/VoiceOverIntro.svelte';
-	import TrackNoteSheet from '$lib/music/lastcall/TrackNoteSheet.svelte';
 	import BarTab from '$lib/music/lastcall/BarTab.svelte';
 	import SpotifyIcon from '~icons/simple-icons/spotify';
 	import type { Track } from '$lib/music/2026';
@@ -63,16 +63,17 @@
 		passingCar: 0,
 		ignited: false
 	});
-	let hoveringSign = $state(false);
 	let rolling = $state(false);
 	let stereo: ReturnType<typeof Stereo> | undefined = $state();
+	let mobileStereo: ReturnType<typeof MobileStereo> | undefined = $state();
+	/** Default to our custom dual-deck crossfading neon stereo everywhere; `?stereo=spotify` opts back into the Spotify iframe. */
+	let usePreviewStereo = $state(true);
 	let vo: ReturnType<typeof VoiceOverIntro> | undefined = $state();
 	let playing = $state(false);
 	let voSpeaking = $state(false);
 
 	// Interactive overlays & navigation state
 	let tabOpen = $state(false);
-	let noteIndex = $state<number | null>(null);
 	let cruising = $state(false);
 	let audioMenuOpen = $state(false);
 	let envVolume = $state(0.42);
@@ -86,7 +87,6 @@
 	let cruiseY = 0;
 
 	const current = $derived(f.activeTrackIndex >= 0 ? (road[f.activeTrackIndex] ?? null) : null);
-	const activeNoteTrack = $derived(noteIndex !== null ? (road[noteIndex] ?? null) : null);
 
 	const trackUri = (t: Track) => {
 		const id = spotifyTrackId(t.spotifyUrl);
@@ -94,6 +94,10 @@
 	};
 	const dialTrack = $derived(
 		(current && trackUri(current) ? current : road.find((t) => trackUri(t))) ?? null
+	);
+	const dialMeta = $derived(dialTrack ? metaFor(dialTrack) : undefined);
+	const dialPreview = $derived(
+		dialTrack ? (live.previews?.[dialTrack.rank] ?? dialTrack.previewUrl ?? null) : null
 	);
 	const clock = $derived.by(() => {
 		const mins = Math.round(127 + f.progress * (352 - 127));
@@ -113,6 +117,10 @@
 		f.segment >= (showOnRoad ? 1.5 : 0.45) && outroOpacity < 0.85
 	);
 	const drivingHudVisible = $derived(introOpacity < 0.45 && outroOpacity < 0.85);
+	const stereoHeld = $derived(
+		rolling || introOpacity > 0.45 || f.driveIn > 0.06 || (showOnRoad && f.segment < 1.5)
+	);
+	const stereoVisible = $derived(onSongHighway && !tabOpen);
 
 	function scrollToStop(stopIdx: number, instant = false) {
 		const clamped = Math.max(0, Math.min(SEGMENTS, stopIdx));
@@ -132,13 +140,14 @@
 		envUnlocked = true;
 	}
 
-	/** Turn the key: ignition + wiper sweep, arm stereo for after the Drive-In, then pull up to Stop 1. */
+	/** Turn the key: ignition + wiper sweep, arm & unlock stereo for after the Drive-In, then pull up to Stop 1. */
 	function startTheCar() {
 		vo?.pause();
 		unlockEnv();
 		ambienceAudio?.playIgnition();
 		driveRef?.triggerIgnition();
-		// Arm Spotify now (stays silently held through the Drive-In, then auto-plays at Mile 22 even if manually scrolled)
+		// Unlock mobile <audio> synchronously inside this tap (stays silently held through the Drive-In)
+		mobileStereo?.unlock();
 		stereo?.start();
 		// Give the headlights & wipers a brief cinematic beat before pulling off the curb
 		setTimeout(() => {
@@ -146,11 +155,12 @@
 		}, 480);
 	}
 
-	/** Leave the Drive-In with a fresh user gesture, arm Spotify, and engage Cruise Control. */
+	/** Leave the Drive-In with a fresh user gesture, arm & unlock stereo, and engage Cruise Control. */
 	function startSongCountdown() {
 		rolling = false;
 		unlockEnv();
 		driveRef?.triggerIgnition();
+		mobileStereo?.start();
 		stereo?.start();
 		// Kick straight into Cruise Control (with a brisk initial pull-out from the Drive-In onto Mile 22)
 		if (!cruising) {
@@ -203,7 +213,10 @@
 			driveRef?.triggerIgnition();
 		}
 		if (onSongHighway && !playing) {
+			mobileStereo?.start();
 			stereo?.start();
+		} else {
+			mobileStereo?.unlock();
 		}
 		cruising = true;
 		cruiseY = window.scrollY;
@@ -214,6 +227,7 @@
 	function jumpTrack(roadIdx: number) {
 		stopCruise();
 		unlockEnv();
+		mobileStereo?.start();
 		driveRef?.triggerIgnition();
 		scrollToStop(stopForTrack(roadIdx, showOnRoad));
 	}
@@ -245,9 +259,9 @@
 		if (f.driveIn < 0.05) rolling = false;
 	});
 
-	/** Pause Cruise if a modal/note sheet is opened or the Drive-In film is playing. */
+	/** Pause Cruise if the Bar Tab drawer is opened or the Drive-In film is playing. */
 	$effect(() => {
-		if (tabOpen || noteIndex !== null || rolling) stopCruise();
+		if (tabOpen || rolling) stopCruise();
 	});
 
 	/** Unlock environmental audio subtly when the user starts the voice-over outside the bar. */
@@ -274,6 +288,8 @@
 
 		let disposed = false;
 		const lowPower = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
+		const stereoParam = new URLSearchParams(location.search).get('stereo');
+		usePreviewStereo = stereoParam !== 'spotify';
 		ambienceAudio = createAmbienceAudio();
 
 		const readScroll = () => {
@@ -304,39 +320,6 @@
 				(e.clientX / window.innerWidth) * 2 - 1,
 				(e.clientY / window.innerHeight) * 2 - 1
 			);
-			if (onSongHighway && !tabOpen && noteIndex === null) {
-				hoveringSign = driveRef?.pickSign(e.clientX, e.clientY) !== null;
-			} else {
-				hoveringSign = false;
-			}
-		};
-
-		// Tap-to-inspect billboard raycast (distinguish clean taps from scroll drags)
-		let tapStartX = 0;
-		let tapStartY = 0;
-		let tapStartT = 0;
-		const onTapStart = (e: PointerEvent) => {
-			tapStartX = e.clientX;
-			tapStartY = e.clientY;
-			tapStartT = performance.now();
-		};
-		const onTapEnd = (e: PointerEvent) => {
-			if (tabOpen || noteIndex !== null || introOpacity > 0.5) return;
-			// Ignore taps on UI buttons/links/inputs/overlays
-			const targetEl = e.target as HTMLElement | null;
-			if (
-				targetEl &&
-				targetEl.closest('button, a, input, aside, nav, header, .stereo, .drivein-stage')
-			)
-				return;
-			const dist = Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY);
-			const dt = performance.now() - tapStartT;
-			if (dist < 14 && dt < 420) {
-				const hit = driveRef?.pickSign(e.clientX, e.clientY);
-				if (hit !== null && hit !== undefined) {
-					noteIndex = hit;
-				}
-			}
 		};
 
 		const onResize = () => {
@@ -347,7 +330,6 @@
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === 'Escape') {
 				tabOpen = false;
-				noteIndex = null;
 				audioMenuOpen = false;
 			}
 		};
@@ -401,8 +383,6 @@
 		window.addEventListener('wheel', onUserDriveIntent, { passive: true });
 		window.addEventListener('touchstart', onUserDriveIntent, { passive: true });
 		window.addEventListener('pointermove', onPointer, { passive: true });
-		window.addEventListener('pointerdown', onTapStart, { passive: true });
-		window.addEventListener('pointerup', onTapEnd, { passive: true });
 		window.addEventListener('resize', onResize);
 		window.addEventListener('keydown', onKey);
 		return () => {
@@ -412,8 +392,6 @@
 			window.removeEventListener('wheel', onUserDriveIntent);
 			window.removeEventListener('touchstart', onUserDriveIntent);
 			window.removeEventListener('pointermove', onPointer);
-			window.removeEventListener('pointerdown', onTapStart);
-			window.removeEventListener('pointerup', onTapEnd);
 			window.removeEventListener('resize', onResize);
 			window.removeEventListener('keydown', onKey);
 			ambienceAudio?.dispose();
@@ -437,12 +415,7 @@
 
 <div class="lastcall" class:flat={mode === 'flat'}>
 	{#if mode !== 'flat'}
-		<canvas
-			bind:this={canvas}
-			class="stage"
-			class:clickable={hoveringSign}
-			aria-hidden="true"
-		></canvas>
+		<canvas bind:this={canvas} class="stage" aria-hidden="true"></canvas>
 		<div class="scroll-track" style:height={`${SEGMENTS * 115 + 100}vh`}></div>
 
 		<header class="topbar">
@@ -508,31 +481,48 @@
 			</div>
 		{/if}
 
-		<!-- The car stereo: stays silent & hidden through the intro and Drive-In, active for the 22-song countdown -->
-		<Stereo
-			bind:this={stereo}
-			bind:playing
-			uri={dialTrack ? trackUri(dialTrack) : null}
-			label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
-			startAt={dialTrack?.startSeconds ?? 0}
-			hold={rolling || introOpacity > 0.45 || f.driveIn > 0.06 || (showOnRoad && f.segment < 1.5)}
-			visible={onSongHighway && !tabOpen && noteIndex === null}
-		/>
+		<!-- Unified bottom dock: neon car stereo (with JV's liner note) + Cruise pill (auto-stacks cleanly on mobile) -->
+		<div class="bottom-dock">
+			{#if onSongHighway}
+				<nav class="drive-nav" aria-label="Highway cruise control">
+					<button
+						type="button"
+						class="mono nav-btn cruise"
+						class:on={cruising}
+						onclick={toggleCruise}
+						aria-pressed={cruising}
+					>
+						<i></i>{cruising ? 'Cruising' : 'Cruise'}
+					</button>
+				</nav>
+			{/if}
 
-		<!-- Minimal standalone Cruise autoplay toggle (tap billboards directly for notes) -->
-		{#if onSongHighway}
-			<nav class="drive-nav" aria-label="Highway cruise control">
-				<button
-					type="button"
-					class="mono nav-btn cruise"
-					class:on={cruising}
-					onclick={toggleCruise}
-					aria-pressed={cruising}
-				>
-					<i></i>{cruising ? 'Cruising' : 'Cruise'}
-				</button>
-			</nav>
-		{/if}
+			{#if usePreviewStereo && dialTrack}
+				<MobileStereo
+					bind:this={mobileStereo}
+					bind:playing
+					previewUrl={dialPreview}
+					title={dialTrack.title}
+					artist={dialTrack.artists.join(', ')}
+					note={dialTrack.note}
+					accent={dialTrack.accent}
+					coverUrl={dialMeta?.cover?.url}
+					spotifyUrl={dialMeta?.url ?? dialTrack.spotifyUrl}
+					hold={stereoHeld}
+					visible={stereoVisible}
+				/>
+			{:else}
+				<Stereo
+					bind:this={stereo}
+					bind:playing
+					uri={dialTrack ? trackUri(dialTrack) : null}
+					label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
+					startAt={dialTrack?.startSeconds ?? 0}
+					hold={stereoHeld}
+					visible={stereoVisible}
+				/>
+			{/if}
+		</div>
 
 		<section
 			class="intro"
@@ -589,7 +579,8 @@
 							class="poster in-world"
 							onclick={() => {
 								rolling = true;
-								// Arm Spotify silently so scrolling past Bieberchella afterwards auto-starts Mile 22
+								// Unlock mobile <audio> & arm Spotify silently so scrolling past Bieberchella auto-starts Mile 22
+								mobileStereo?.unlock();
 								stereo?.start();
 							}}
 							aria-label={`Play ${show.title}`}
@@ -664,12 +655,6 @@
 				</div>
 			</div>
 		</section>
-
-		<TrackNoteSheet
-			track={activeNoteTrack}
-			meta={activeNoteTrack ? metaFor(activeNoteTrack) : undefined}
-			onClose={() => (noteIndex = null)}
-		/>
 
 		<BarTab
 			open={tabOpen}
@@ -785,10 +770,6 @@
 		height: 100vh;
 		height: 100lvh;
 		display: block;
-		cursor: default;
-	}
-	.stage.clickable {
-		cursor: pointer;
 	}
 
 	.scroll-track {
@@ -931,11 +912,21 @@
 		transform: translate(-50%, -50%);
 	}
 
-	/* Slim mobile-first Cruise & Stop nav pill */
-	.drive-nav {
+	/* Unified bottom dock: desktop places player bottom-left + Cruise bottom-right; mobile stacks Cruise above player */
+	.bottom-dock {
 		position: fixed;
+		left: clamp(16px, 4vw, 56px);
 		right: clamp(16px, 4vw, 56px);
-		bottom: clamp(16px, 4vh, 40px);
+		bottom: calc(clamp(16px, 4vh, 40px) + env(safe-area-inset-bottom, 0px));
+		display: flex;
+		flex-direction: row-reverse;
+		justify-content: space-between;
+		align-items: flex-end;
+		gap: 12px;
+		z-index: 5;
+		pointer-events: none;
+	}
+	.drive-nav {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
@@ -945,7 +936,8 @@
 		backdrop-filter: blur(12px);
 		border: 1px solid rgb(255 255 255 / 0.16);
 		box-shadow: 0 10px 30px rgb(0 0 0 / 0.55);
-		z-index: 5;
+		pointer-events: auto;
+		flex-shrink: 0;
 	}
 	.nav-btn {
 		height: 32px;
@@ -1486,12 +1478,14 @@
 		.dash .mph {
 			display: none;
 		}
-		/* Stack slim Cruise pill right above the compact 80px Spotify dock */
-		.drive-nav {
-			left: 50%;
-			right: auto;
-			transform: translateX(-50%);
-			bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+		/* Stack Cruise pill automatically above the car stereo (adapts cleanly to any note height) */
+		.bottom-dock {
+			left: 12px;
+			right: 12px;
+			bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+			flex-direction: column;
+			align-items: center;
+			gap: 8px;
 		}
 		.drivein-bar {
 			flex-direction: column;

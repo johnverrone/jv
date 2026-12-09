@@ -62,7 +62,6 @@ export interface Drive {
 	setProgress(p: number): void;
 	setPointer(x: number, y: number): void;
 	triggerIgnition(): void;
-	pickSign(clientX: number, clientY: number): number | null;
 	resize(): void;
 	dispose(): void;
 }
@@ -438,18 +437,6 @@ function buildSign(track: Track, index: number, finale: boolean, z: number): Sig
 	drink.mesh.position.set(textX, lift + 0.78, 0.22);
 	group.add(drink.mesh);
 	parts.push({ mat: drink.mat, base: glassColor.clone(), gain: 0.9 });
-
-	// Subtle diegetic cue tucked beneath the mile plate, cleanly above the catwalk railing
-	const tapHint = neonText('TAP FOR NOTE', ink, {
-		font: FONTS.mono,
-		size: 52,
-		scale: 0.0042,
-		maxW: plateW + 0.35,
-		tracking: 4
-	});
-	tapHint.mesh.position.set(-W / 2 + PAD + plateW / 2, lift + 0.78, 0.22);
-	group.add(tapHint.mesh);
-	parts.push({ mat: tapHint.mat, base: ink.clone(), gain: 0.52 });
 
 	rigSign(group, parts, W, H, lift, finale ? 4 : 3);
 
@@ -921,9 +908,6 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	let wiperCleared = 0;
 	const moodColor = new THREE.Color(0xff2e88);
 	const targetMood = new THREE.Color(0xff2e88);
-	const raycaster = new THREE.Raycaster();
-	const tapNdc = new THREE.Vector2();
-	const signMeshes = signs.map((s) => s.boardMesh);
 
 	function power(s: { onAt: number | null; seed: number }, t: number) {
 		if (s.onAt === null) return 0;
@@ -1224,20 +1208,6 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			if (ignitionAt === null) {
 				ignitionAt = (performance.now() - clock0) / 1000;
 			}
-		},
-		pickSign(clientX, clientY) {
-			const rect = canvas.getBoundingClientRect();
-			if (rect.width <= 0 || rect.height <= 0) return null;
-			tapNdc.set(
-				((clientX - rect.left) / rect.width) * 2 - 1,
-				-((clientY - rect.top) / rect.height) * 2 + 1
-			);
-			raycaster.setFromCamera(tapNdc, camera);
-			const hits = raycaster.intersectObjects(signMeshes, false);
-			if (hits.length === 0) return null;
-			const hitObj = hits[0].object;
-			const found = signs.find((s) => s.boardMesh === hitObj);
-			return found ? found.index : null;
 		},
 		resize: () => resize(false),
 		dispose() {

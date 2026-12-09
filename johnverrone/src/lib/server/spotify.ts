@@ -52,10 +52,15 @@ const edgeCache = (): Cache | undefined =>
 		: undefined;
 
 let shared: { token: string; expiresAt: number } | null = null;
+/** In-memory track cache (used when deps.cache isn't explicitly overridden, e.g. local Vite dev). */
+const memMeta = new Map<string, { meta: SpotifyTrackMeta; expiresAt: number }>();
+let rateLimitedUntil = 0;
 
 /** Exposed for tests. */
 export function resetSpotifyToken() {
 	shared = null;
+	memMeta.clear();
+	rateLimitedUntil = 0;
 }
 
 export function spotifyConfigured(env: SpotifyCreds) {
@@ -89,6 +94,7 @@ export function createSpotify(env: SpotifyCreds, deps: SpotifyDeps = {}) {
 	const wait = deps.sleep ?? sleep;
 	const now = deps.now ?? Date.now;
 	const cache = 'cache' in deps ? deps.cache : edgeCache();
+	const useMemCache = !('cache' in deps);
 	const maxWaitMs = deps.maxWaitMs ?? 8000;
 	const maxAttempts = deps.maxAttempts ?? 3;
 
@@ -116,6 +122,7 @@ export function createSpotify(env: SpotifyCreds, deps: SpotifyDeps = {}) {
 				const after = retryAfterSeconds(res);
 				const ms = Math.max(after * 1000, backoff(attempt));
 				if (last || ms > maxWaitMs) {
+					if (useMemCache) rateLimitedUntil = now() + Math.min(after, 180) * 1000;
 					throw new SpotifyError(429, await errorMessage(res), after);
 				}
 				await wait(ms);
@@ -168,23 +175,43 @@ export function createSpotify(env: SpotifyCreds, deps: SpotifyDeps = {}) {
 		}
 	}
 
-	/** GET /tracks/{id}, trimmed to what the page shows and edge-cached for an hour. */
+	/** GET /tracks/{id}, trimmed to what the page shows and cached for an hour. */
 	async function track(id: string): Promise<SpotifyTrackMeta> {
+		if (useMemCache) {
+			const m = memMeta.get(id);
+			if (m && m.expiresAt > now()) return m.meta;
+		}
 		const key = new Request(`${API}/tracks/${id}?lastcall=meta`);
-		const hit = await cache?.match(key);
-		if (hit) return (await hit.json()) as SpotifyTrackMeta;
+		try {
+			const hit = await cache?.match(key);
+			if (hit) {
+				const meta = (await hit.json()) as SpotifyTrackMeta;
+				if (useMemCache) memMeta.set(id, { meta, expiresAt: now() + META_TTL * 1000 });
+				return meta;
+			}
+		} catch {
+			// ignore edge cache read error
+		}
+		if (useMemCache && rateLimitedUntil > now()) {
+			throw new SpotifyError(429, 'rate limit cooldown');
+		}
 
 		const t = await get<SpotifyTrackApi>(`/tracks/${encodeURIComponent(id)}`);
 		const meta = toMeta(t);
-		await cache?.put(
-			key,
-			new Response(JSON.stringify(meta), {
-				headers: {
-					'Content-Type': 'application/json',
-					'Cache-Control': `public, max-age=${META_TTL}`
-				}
-			})
-		);
+		if (useMemCache) memMeta.set(id, { meta, expiresAt: now() + META_TTL * 1000 });
+		try {
+			await cache?.put(
+				key,
+				new Response(JSON.stringify(meta), {
+					headers: {
+						'Content-Type': 'application/json',
+						'Cache-Control': `public, max-age=${META_TTL}`
+					}
+				})
+			);
+		} catch {
+			// ignore edge cache write error
+		}
 		return meta;
 	}
 

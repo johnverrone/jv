@@ -39,6 +39,8 @@ export interface Track {
 	spotifyUrl?: string;
 	/** Optional timestamp (in seconds) to jump straight to the hook for logged-in Spotify users. */
 	startSeconds?: number;
+	/** Optional direct 30s audio preview URL override for mobile autoplay. */
+	previewUrl?: string;
 	/** Neon color for the sign title. Eventually sampled from the cover. */
 	accent: string;
 	drink: Drink;
@@ -131,7 +133,7 @@ export const music2026: MusicWeek2026 = {
 			{
 				start: 8.2,
 				end: 12.6,
-				text: 'Every sign on the highway home has a song, a drink pairing, and a note if you tap the board.'
+				text: 'Every sign on the highway home has a song, a drink pairing, and a quick note from me on why it hit.'
 			},
 			{
 				start: 12.6,
