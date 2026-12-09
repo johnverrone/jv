@@ -184,6 +184,7 @@ export const music2026: MusicWeek2026 = {
 			title: 'Weather For Tennis',
 			artists: ['Hilary Duff'],
 			spotifyUrl: 'https://open.spotify.com/track/7lPuRK4llInMs7m7lGkDCM',
+			startSeconds: 37,
 			accent: NEON.ice,
 			drink: { name: 'Gas Station Coffee', glass: 'mug', color: NEON.amber }
 		},
@@ -304,6 +305,7 @@ export const music2026: MusicWeek2026 = {
 			title: 'Mature',
 			artists: ['Hilary Duff'],
 			spotifyUrl: 'https://open.spotify.com/track/3U50GNE6srE1cHpxbgfJa1',
+			startSeconds: 35,
 			accent: NEON.cyan,
 			drink: { name: 'Vodka Red Bull', glass: 'highball', color: NEON.red }
 		},
