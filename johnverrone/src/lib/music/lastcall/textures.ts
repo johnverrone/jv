@@ -71,10 +71,10 @@ export function textTexture(
 	g.textAlign = 'center';
 	g.textBaseline = 'middle';
 	g.fillStyle = '#fff';
-	g.shadowColor = 'rgba(255,255,255,0.9)';
-	g.shadowBlur = opts.size * 0.04;
+	g.shadowColor = 'rgba(255,255,255,0.75)';
+	g.shadowBlur = opts.size * 0.025;
 	g.strokeStyle = '#fff';
-	g.lineWidth = opts.size * 0.018;
+	g.lineWidth = opts.size * 0.012;
 	g.lineJoin = 'round';
 	lines.forEach((l, i) => {
 		g.strokeText(l, c.width / 2, pad + lineH * (i + 0.5));

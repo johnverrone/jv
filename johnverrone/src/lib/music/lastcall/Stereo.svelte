@@ -73,14 +73,19 @@
 
 	/** The visitor wants music. Pausing mid-song turns it off; a song ending doesn't. */
 	let listening = false;
+	/** Remembers whether to resume once a temporary hold (e.g. Drive-In) ends. */
+	let resumeAfterHold = false;
+	let wasHeld = false;
 	/** We're between loadUri and the new track reporting in. Ignore pauses meanwhile. */
 	let switching = false;
 	/** Play the new track once it has loaded (set by tune). */
 	let playAfterLoad = false;
 	let pendingStart = false;
 	let tapTimer: ReturnType<typeof setTimeout> | undefined;
+	let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function requestPlay() {
+		if (hold) return;
 		if (!controller) {
 			pendingStart = true;
 			return;
@@ -88,14 +93,14 @@
 		controller.play();
 		clearTimeout(tapTimer);
 		tapTimer = setTimeout(() => {
-			if (!playing) needsTap = true;
+			if (!playing && !hold) needsTap = true;
 		}, TAP_AFTER_MS);
 	}
 
 	/** "Turn the key". The click is the gesture browsers need for sound. */
 	export function start() {
 		listening = true;
-		requestPlay();
+		if (!hold) requestPlay();
 	}
 
 	function tune(next: string) {
@@ -103,31 +108,52 @@
 		switching = true;
 		controller.loadUri(next);
 		loadedUri = next;
-		if (listening) {
+		clearTimeout(fallbackTimer);
+		if (listening && !hold) {
 			playAfterLoad = true;
 			// play() once the new track reports in (see playback_update), with a fallback
-			setTimeout(() => {
-				if (!playAfterLoad) return;
+			fallbackTimer = setTimeout(() => {
+				if (!playAfterLoad || hold) return;
 				playAfterLoad = false;
 				requestPlay();
 			}, 1200);
 		}
 	}
 
-	// Follow the road.
+	// Follow the road (never auto-tune/play while held at the Drive-In).
 	$effect(() => {
 		const next = uri;
-		if (!controller || !next || next === untrack(() => loadedUri)) return;
-		const t = setTimeout(() => tune(next), SETTLE_MS);
+		if (hold || !controller || !next || next === untrack(() => loadedUri)) return;
+		const t = setTimeout(() => {
+			if (!hold) tune(next);
+		}, SETTLE_MS);
 		return () => clearTimeout(t);
 	});
 
 	$effect(() => {
-		if (hold && controller) {
-			listening = false;
+		if (hold) {
+			if (!wasHeld) {
+				resumeAfterHold = listening || playing;
+				wasHeld = true;
+			}
 			playAfterLoad = false;
+			pendingStart = false;
 			needsTap = false;
-			controller.pause();
+			clearTimeout(tapTimer);
+			clearTimeout(fallbackTimer);
+			controller?.pause();
+		} else if (wasHeld) {
+			wasHeld = false;
+			if (resumeAfterHold) {
+				listening = true;
+				resumeAfterHold = false;
+				const next = untrack(() => uri);
+				if (controller && next && next !== untrack(() => loadedUri)) {
+					tune(next);
+				} else {
+					requestPlay();
+				}
+			}
 		}
 	});
 
@@ -141,9 +167,13 @@
 			loadApi()
 				.then((IFrame) => {
 					if (cancelled || !host) return;
+					const compact = window.matchMedia('(max-width: 640px)').matches;
 					const el = document.createElement('div');
 					host.appendChild(el);
-					IFrame.createController(el, { uri: first, width: '100%', height: 152 }, (c) => {
+					IFrame.createController(
+						el,
+						{ uri: first, width: '100%', height: compact ? 80 : 152 },
+						(c) => {
 						if (cancelled) return c.destroy();
 						loadedUri = first;
 						c.addListener('ready', () => {
@@ -158,6 +188,12 @@
 							const { isPaused, isBuffering, duration, position } = e.data;
 							if (switching && duration > 0 && !isBuffering) switching = false;
 							if (!isPaused) {
+								// Never let Spotify play while held (e.g. Drive-In billboard is on screen)
+								if (hold) {
+									c.pause();
+									playing = false;
+									return;
+								}
 								playing = true;
 								listening = true;
 								needsTap = false;
@@ -167,13 +203,13 @@
 							}
 							const wasPlaying = playing;
 							playing = false;
-							if (playAfterLoad && !switching && duration > 0 && !isBuffering) {
+							if (playAfterLoad && !hold && !switching && duration > 0 && !isBuffering) {
 								playAfterLoad = false;
 								requestPlay();
 								return;
 							}
 							// a pause in the middle of a song is the visitor saying "quiet"
-							if (wasPlaying && !switching && !playAfterLoad && position < duration - 1500) {
+							if (wasPlaying && !hold && !switching && !playAfterLoad && position < duration - 1500) {
 								listening = false;
 							}
 						});
@@ -202,6 +238,7 @@
 			stop?.();
 			clearTimeout(timeout);
 			clearTimeout(tapTimer);
+			clearTimeout(fallbackTimer);
 			untrack(() => controller)?.destroy();
 		};
 	});
@@ -248,7 +285,7 @@
 	}
 	.stereo.hidden {
 		opacity: 0;
-		transform: translateY(16px);
+		transform: translateY(150%);
 		visibility: hidden;
 		pointer-events: none;
 	}
@@ -287,8 +324,11 @@
 		.stereo {
 			left: 12px;
 			right: 12px;
-			bottom: 12px;
+			bottom: calc(10px + env(safe-area-inset-bottom, 0px));
 			width: auto;
+		}
+		.player :global(iframe) {
+			height: 80px;
 		}
 	}
 </style>

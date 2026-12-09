@@ -54,20 +54,25 @@ function trunkGeometry(lean: number) {
 		new THREE.Vector3(lean * 0.5, 0.7, 0),
 		new THREE.Vector3(lean, 1, 0)
 	]);
-	const geo = new THREE.TubeGeometry(curve, 14, 1, 6, false);
+	const segs = 14;
+	const radialSegs = 6;
+	const geo = new THREE.TubeGeometry(curve, segs, 1, radialSegs, false);
 	const pos = geo.attributes.position;
 	const colors = new Float32Array(pos.count * 3);
 	const p = new THREE.Vector3();
+	const ringStride = radialSegs + 1;
 	for (let i = 0; i < pos.count; i++) {
 		p.fromBufferAttribute(pos, i);
-		const t = THREE.MathUtils.clamp(p.y, 0, 1);
+		const ring = Math.min(segs, Math.floor(i / ringStride));
+		const t = ring / segs;
 		const c = curve.getPoint(t);
-		// radius 1 → ~0.2m at the base, ~0.13m under the crown (scaled per instance in y only)
-		const r = THREE.MathUtils.lerp(0.21, 0.13, t);
-		pos.setXYZ(i, c.x + (p.x - c.x) * r, p.y, c.z + (p.z - c.z) * r);
+		// Scale radial offset in all 3 axes so tilted rings never poke above the crown.
+		const r = THREE.MathUtils.lerp(0.21, 0.12, t);
+		const rY = r * 0.08;
+		pos.setXYZ(i, c.x + (p.x - c.x) * r, c.y + (p.y - c.y) * rY, c.z + (p.z - c.z) * r);
 		// ring bumps + uplight falloff
-		const ring = 0.85 + 0.15 * Math.sin(t * 90);
-		const k = (0.12 + 0.88 * Math.exp(-t * 3.4)) * ring;
+		const bump = 0.85 + 0.15 * Math.sin(t * 90);
+		const k = (0.14 + 0.86 * Math.exp(-t * 3.2)) * bump;
 		colors.set([k, k, k], i * 3);
 	}
 	geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -133,7 +138,7 @@ export function buildAmbience(scene: THREE.Scene, opts: AmbienceOptions) {
 	const [t0, t1] = opts.tunnel;
 	const clear = (x: number, z: number, pad = 0) =>
 		!opts.avoid.some((a) => Math.hypot(x - a.x, z - a.z) < a.r + pad);
-	const inTunnel = (z: number, pad: number) => z < t1 + pad && z > t0 - pad;
+	const inTunnel = (z: number, pad: number) => z < t0 + pad && z > t1 - pad;
 
 	/* palms ------------------------------------------------------------- */
 	type Palm = { x: number; z: number; h: number; rot: number; s: number; lit: number };

@@ -62,16 +62,33 @@ export interface DriveIn {
 	note: string;
 }
 
+export interface VoiceOverLine {
+	/** Seconds from start of the voice-over. */
+	start: number;
+	end: number;
+	text: string;
+}
+
+export interface VoiceOver {
+	/** Optional audio file path in /static (e.g. '/audio/lastcall-intro.mp3'). */
+	audioUrl?: string;
+	/** Speaker label shown in the caption bar. */
+	speaker?: string;
+	/** Synchronized subtitles for non-audio viewers & captioning. */
+	lines: VoiceOverLine[];
+}
+
 export interface MusicWeek2026 {
 	title: string;
 	tagline: string;
 	intro: string;
 	signoff: string;
+	voiceOver?: VoiceOver;
 	playlistUrl: string;
 	playlistId: string;
 	/** Ordered #1 first; the drive counts down from the last rank. */
 	tracks: Track[];
-	albums: { blurb: string; items: Billboard[] };
+	albums?: { blurb: string; items: Billboard[] };
 	performance?: DriveIn;
 }
 
@@ -90,8 +107,35 @@ export const music2026: MusicWeek2026 = {
 	title: 'Music Week 2026',
 	tagline: 'Last Call',
 	intro:
-		"Placeholder intro. It's 2am, the bar's closing, the windshield's soaked and the aux cord is mine. Pop punk always wins. Buckle up.",
+		"It's 2am, the bar's closing, the windshield's soaked and the aux cord is mine. Pop punk always wins. Buckle up.",
 	signoff: '- jv',
+	voiceOver: {
+		// Drop your recorded voice-over file at static/audio/lastcall-intro.mp3 and uncomment:
+		// audioUrl: '/audio/lastcall-intro.mp3',
+		speaker: 'jv',
+		lines: [
+			{
+				start: 0,
+				end: 3.8,
+				text: "Hey—glad you made it. It's 2:07 AM, the bar just called last call, and it's pouring."
+			},
+			{
+				start: 3.8,
+				end: 8.2,
+				text: 'Before we head out, welcome to Music Week 2026—twenty-two tracks that defined my year.'
+			},
+			{
+				start: 8.2,
+				end: 12.6,
+				text: "Every sign on the highway home has a song, a drink pairing, and a note if you tap the board."
+			},
+			{
+				start: 12.6,
+				end: 16.5,
+				text: 'Hop in, turn the key, and let the aux cord take us all the way to sunrise.'
+			}
+		]
+	},
 	playlistUrl: 'https://open.spotify.com/playlist/37i9dQZEVXgJWno2lsEmKK',
 	playlistId: '37i9dQZEVXgJWno2lsEmKK',
 	// Playlist order = rank (#1 first). Order isn't final. Drinks and accents are still
@@ -103,7 +147,8 @@ export const music2026: MusicWeek2026 = {
 			artists: ['honestav', 'mgk'],
 			spotifyUrl: 'https://open.spotify.com/track/5KoNZJsXDXoQrgCMoHY6FO',
 			accent: NEON.cyan,
-			drink: { name: 'Champagne, Straight From the Bottle', glass: 'flute', color: NEON.amber }
+			drink: { name: 'Champagne, Straight From the Bottle', glass: 'flute', color: NEON.amber },
+			note: 'My undisputed #1 of 2026. The hook hits like 5am headlights on an empty highway—loud, reckless, and impossible not to scream along to.'
 		},
 		{
 			rank: 2,
@@ -271,16 +316,16 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Justice', 'Tame Impala', 'SZA', 'King Gizzard & The Lizard Wizard'],
 			spotifyUrl: 'https://open.spotify.com/track/4HCOHRCSQelz2GPX8iTamO',
 			accent: NEON.amber,
-			drink: { name: 'Ice Cold Pilsner', glass: 'pint', color: NEON.amber }
+			drink: { name: 'Ice Cold Pilsner', glass: 'pint', color: NEON.amber },
+			note: 'The perfect kickoff for the drive home—lush, hypnotic, and massive through car speakers when the road is still wet.'
 		}
 	],
-	albums: { blurb: 'Placeholder — billboards coming in the next pass.', items: [] },
 	performance: {
 		title: 'Bieberchella',
 		artist: 'Justin Bieber',
 		venue: 'Coachella 2026',
 		link: 'https://youtu.be/f_iCC1D0DT8',
 		youtubeId: 'f_iCC1D0DT8',
-		note: 'Placeholder note. None other than Bieberchella. Pull into the drive-in, kill the engine, and press play.'
+		note: 'None other than Bieberchella. Pull into the drive-in, kill the engine, and press play.'
 	}
 };

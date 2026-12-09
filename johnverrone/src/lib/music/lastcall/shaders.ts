@@ -28,6 +28,7 @@ export const makeRoadShader = (curve: string) => ({
 		uLampStart: { value: 0 },
 		uLampSpacing: { value: 36 },
 		uLampPower: { value: 1 },
+		uHeadlightPower: { value: 1 },
 		uTunnel: { value: [0, 0] },
 		uTunnelSpacing: { value: 8 }
 	},
@@ -45,7 +46,7 @@ export const makeRoadShader = (curve: string) => ({
 	fragmentShader: /* glsl */ `
 		uniform vec3 color;
 		uniform sampler2D tDiffuse;
-		uniform float uTime, uFogDensity, uDawn, uLampStart, uLampSpacing, uLampPower, uTunnelSpacing;
+		uniform float uTime, uFogDensity, uDawn, uLampStart, uLampSpacing, uLampPower, uHeadlightPower, uTunnelSpacing;
 		uniform vec3 uCam, uCamF, uFogColor;
 		uniform vec2 uTunnel;
 		varying vec4 vRefl;
@@ -106,7 +107,7 @@ export const makeRoadShader = (curve: string) => ({
 				beam += exp(-(side - hx)*(side - hx) / (2.0*spread*spread));
 			}
 			beam *= smoothstep(1.0, 6.0, ahead) * exp(-ahead/30.0);
-			light += vec3(1.0, 0.92, 0.78) * beam * 1.6;
+			light += vec3(1.0, 0.92, 0.78) * beam * 1.65 * uHeadlightPower;
 			light += (vec3(0.06, 0.07, 0.11) + uDawn * vec3(0.55, 0.38, 0.4)) * (1.0 - inT*0.7);
 
 			vec3 col = albedo * light;
@@ -188,10 +189,14 @@ export const skyShader = {
 				night += vec3(0.55, 0.6, 0.85) * step(0.0, dot(pq, dirB)) * exp(-pe/(0.0018 + al*0.022)) * exp(-al*2.6) * 0.085 * night1;
 			}
 
-			vec3 cell = floor(d*280.0);
+			vec3 sp = d * 190.0;
+			vec3 cell = floor(sp);
+			vec3 fcell = fract(sp) - 0.5;
 			float s = hash13(cell);
-			float star = step(0.998, s) * smoothstep(0.03, 0.3, h) * (0.55 + 0.45*sin(uTime*1.7 + s*300.0));
-			night += vec3(0.85, 0.88, 1.0) * star * 0.9;
+			vec3 jitter = (vec3(hash13(cell + 13.7), hash13(cell + 29.1), hash13(cell + 47.3)) - 0.5) * 0.55;
+			float starDot = smoothstep(0.24, 0.04, length(fcell - jitter));
+			float star = step(0.9965, s) * starDot * smoothstep(0.05, 0.34, h) * (0.55 + 0.45*sin(uTime*1.5 + s*300.0));
+			night += vec3(0.84, 0.87, 1.0) * star * 0.75;
 
 			vec3 dawn = mix(vec3(1.05, 0.42, 0.22), vec3(0.38, 0.18, 0.32), smoothstep(0.0, 0.2, h));
 			dawn = mix(dawn, vec3(0.07, 0.08, 0.22), smoothstep(0.18, 0.8, h));
@@ -237,6 +242,8 @@ export const rainShader = {
 		tDiffuse: { value: null },
 		uTime: { value: 0 },
 		uRain: { value: 1 },
+		uWiper: { value: 0 },
+		uWipeClear: { value: 0 },
 		uRes: { value: [1, 1] }
 	},
 	vertexShader: /* glsl */ `
@@ -245,7 +252,7 @@ export const rainShader = {
 	`,
 	fragmentShader: /* glsl */ `
 		uniform sampler2D tDiffuse;
-		uniform float uTime, uRain;
+		uniform float uTime, uRain, uWiper, uWipeClear;
 		uniform vec2 uRes;
 		varying vec2 vUv;
 
@@ -289,41 +296,76 @@ export const rainShader = {
 			return vec4(d*m*3.0 + vec2(x, cy)*bead, m, wiped);
 		}
 
+		// single windshield wiper blade + cleared sweep fan
+		vec2 wiperBlade(vec2 auv, vec2 pivot, float reach, float angle, float maxCleared){
+			vec2 p = auv - pivot;
+			float r = length(p);
+			float ang = atan(p.y, p.x); // 0 = right, PI/2 = up, PI = left
+			float inRadius = smoothstep(reach + 0.02, reach - 0.02, r) * smoothstep(0.08, 0.14, r);
+			// blade silhouette
+			float dAng = abs(ang - angle);
+			float bladeW = 0.011 / max(r, 0.18);
+			float blade = smoothstep(bladeW * 1.4, bladeW * 0.45, dAng) * inRadius;
+			// cleared arc between resting right angle (0.14 rad) and maxCleared
+			float cleared = smoothstep(0.10, 0.18, ang) * smoothstep(maxCleared + 0.05, maxCleared - 0.02, ang) * inRadius;
+			return vec2(blade, cleared);
+		}
+
 		void main(){
 			vec2 uv = vUv;
 			vec3 base = texture2D(tDiffuse, uv).rgb;
-			if (uRain < 0.002){ gl_FragColor = vec4(base, 1.0); return; }
+			if (uRain < 0.002 && uWiper <= 0.001){ gl_FragColor = vec4(base, 1.0); return; }
 
-			vec2 auv = vec2(uv.x*uRes.x/uRes.y, uv.y);
+			float aspect = uRes.x / max(uRes.y, 1.0);
+			vec2 auv = vec2(uv.x * aspect, uv.y);
+
+			// Two tandem windshield wipers sweeping from right-rest to left-up and back
+			float bladeMask = 0.0;
+			float wipedFan = 0.0;
+			if (uWiper > 0.001 || uWipeClear > 0.001) {
+				float sweepAngle = mix(0.14, 2.38, uWiper);
+				float clearedAngle = mix(0.14, 2.42, uWipeClear);
+				float reach = aspect < 0.8 ? 0.96 : 0.92;
+				vec2 p1 = vec2(aspect * 0.30, -0.05);
+				vec2 p2 = vec2(aspect * 0.78, -0.05);
+				vec2 w1 = wiperBlade(auv, p1, reach, sweepAngle, clearedAngle);
+				vec2 w2 = wiperBlade(auv, p2, reach * 0.94, sweepAngle, clearedAngle);
+				bladeMask = clamp(max(w1.x, w2.x) * step(0.002, uWiper), 0.0, 1.0);
+				wipedFan = clamp(max(w1.y, w2.y) * step(0.005, uWipeClear), 0.0, 1.0);
+			}
+
+			float rainAmt = uRain * (1.0 - wipedFan * 0.92);
 			vec3 a = beads(auv, 12.0, uTime, 0.5);
 			vec3 b = beads(auv + 3.1, 26.0, uTime*1.3, 0.45);
 			vec4 r = runners(auv, uTime);
 
 			vec2 off = a.xy + b.xy + r.xy*0.6;
-			float mask = clamp(a.z + b.z + r.z, 0.0, 1.0) * smoothstep(0.0, 0.25, uRain);
-			float clear = clamp(r.w + mask, 0.0, 1.0);
+			float mask = clamp(a.z + b.z + r.z, 0.0, 1.0) * smoothstep(0.0, 0.25, rainAmt);
+			float clear = clamp(r.w + mask + wipedFan * 0.96, 0.0, 1.0);
 
 			// each drop is a tiny fisheye: flip and widen what's behind it
-			vec2 luv = uv - off*0.09;
+			vec2 luv = uv - off*0.085;
 			vec3 lens = (texture2D(tDiffuse, luv).rgb*0.5
-				+ texture2D(tDiffuse, luv + vec2(0.004, 0.0)).rgb*0.25
-				+ texture2D(tDiffuse, luv - vec2(0.0, 0.004)).rgb*0.25) * 1.35;
+				+ texture2D(tDiffuse, luv + vec2(0.003, 0.0)).rgb*0.25
+				+ texture2D(tDiffuse, luv - vec2(0.0, 0.003)).rgb*0.25) * 1.3;
 			float rim = smoothstep(0.55, 1.0, length(off)) * mask;
 			float spec = smoothstep(0.25, 0.0, length(off - vec2(-0.35, 0.45))) * mask;
 
-			vec2 px = 11.0 / uRes;
+			vec2 px = 8.0 / uRes;
 			vec3 blur = base*0.2;
 			for (int i = 0; i < 12; i++){
 				float a2 = float(i) * 2.39996;
 				float rr = sqrt(float(i) + 0.5) / 3.5;
 				blur += texture2D(tDiffuse, uv + vec2(cos(a2), sin(a2))*rr*px).rgb * (0.8/12.0);
 			}
-			vec3 fogged = blur*0.8 + vec3(0.01, 0.012, 0.02);
+			vec3 fogged = blur*0.82 + vec3(0.008, 0.01, 0.018);
 
-			vec3 col = mix(base, fogged, uRain*(1.0 - clear)*0.95);
+			vec3 col = mix(base, fogged, rainAmt*(1.0 - clear)*0.9);
 			col = mix(col, lens, mask);
-			col *= 1.0 - rim*0.45;
-			col += vec3(0.35, 0.33, 0.38) * spec * uRain;
+			col *= 1.0 - rim*0.4;
+			col += vec3(0.35, 0.33, 0.38) * spec * rainAmt;
+			// subtle dark rubber wiper blade silhouette
+			col = mix(col, vec3(0.015, 0.015, 0.02), bladeMask * 0.88);
 			gl_FragColor = vec4(col, 1.0);
 		}
 	`
@@ -336,8 +378,8 @@ export const gradeShader = {
 		tDiffuse: { value: null },
 		uTime: { value: 0 },
 		uRes: { value: [1, 1] },
-		uCA: { value: 0.007 },
-		uGrain: { value: 0.07 }
+		uCA: { value: 0.0028 },
+		uGrain: { value: 0.055 }
 	},
 	vertexShader: rainShader.vertexShader,
 	fragmentShader: /* glsl */ `

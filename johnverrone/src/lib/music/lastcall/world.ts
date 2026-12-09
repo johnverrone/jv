@@ -232,6 +232,18 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 		for (let z = t0 - TUNNEL_SPACING / 2; z > t1; z -= TUNNEL_SPACING) lamps.push(place(z, 0, 6.5));
 		instanced(new THREE.BoxGeometry(0.45, 0.1, 1.8), lampMat, lamps);
 
+		// Subtle neon rib light strips tracing the tunnel ceiling/shoulder at intervals
+		const ribMat = new THREE.MeshBasicMaterial({
+			color: new THREE.Color(0.25, 1.45, 1.8),
+			toneMapped: false
+		});
+		disposables.push(ribMat);
+		const ribPosts: THREE.Matrix4[] = [];
+		for (let z = t0 - 6; z > t1 + 4; z -= TUNNEL_SPACING * 2) {
+			for (const s of [-1, 1]) ribPosts.push(place(z, s * 6.22, 2.2));
+		}
+		instanced(new THREE.BoxGeometry(0.08, 3.6, 0.08), ribMat, ribPosts);
+
 		// portals
 		const concrete = retro(0x2b2a2e, 1.3);
 		for (const [z, front] of [

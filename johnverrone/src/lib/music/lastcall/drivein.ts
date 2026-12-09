@@ -153,15 +153,20 @@ export function buildDriveIn(
 		for (let x = -12; x <= 12; x += 6) {
 			const jitter = Math.sin(x * 3.1 + row) * 0.6;
 			const car = new THREE.Group();
-			const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4.4), dark);
-			body.position.y = 0.6;
-			const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2.2), dark);
-			cab.position.set(0, 1.3, 0.3);
-			car.add(body, cab);
+			const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 4.4), dark);
+			body.position.y = 0.56;
+			const cab = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.52, 2.1), dark);
+			cab.position.set(0, 1.14, 0.25);
+			const glass = new THREE.Mesh(
+				new THREE.PlaneGeometry(1.42, 0.36),
+				new THREE.MeshBasicMaterial({ color: 0x1a1428 })
+			);
+			glass.position.set(0, 1.15, 1.31);
+			car.add(body, cab, glass);
 			if ((x + row * 6) % 12 === 0) {
-				for (const s of [-0.7, 0.7]) {
-					const l = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.05), tail);
-					l.position.set(s, 0.75, 2.22);
+				for (const s of [-0.68, 0.68]) {
+					const l = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.05), tail);
+					l.position.set(s, 0.7, 2.22);
 					car.add(l);
 				}
 			}
