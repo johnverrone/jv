@@ -67,6 +67,8 @@
 		visible?: boolean;
 		/** True while music is actually playing. */
 		playing?: boolean;
+		/** Fired when the user explicitly pauses playback. */
+		onPause?: () => void;
 	}
 	let {
 		uri,
@@ -74,7 +76,8 @@
 		startAt = 0,
 		hold = false,
 		visible = true,
-		playing = $bindable(false)
+		playing = $bindable(false),
+		onPause
 	}: Props = $props();
 
 	/** Short debounce so fast flicks skip smoothly, while passing a sign switches right away. */
@@ -314,6 +317,7 @@
 								position < duration - 1500
 							) {
 								listening = false;
+								onPause?.();
 							}
 						});
 						controller = c;

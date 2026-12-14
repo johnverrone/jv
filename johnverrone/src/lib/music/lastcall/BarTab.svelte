@@ -9,6 +9,7 @@
 		performance?: DriveIn;
 		activeRank?: number | null;
 		playlistUrl: string;
+		coverUrl?: string;
 		metaFor: (t: Track) => SpotifyTrackMeta | undefined;
 		onClose: () => void;
 		onJumpTrack: (roadIndex: number) => void;
@@ -20,6 +21,7 @@
 		performance,
 		activeRank = null,
 		playlistUrl,
+		coverUrl,
 		metaFor,
 		onClose,
 		onJumpTrack,
@@ -59,9 +61,14 @@
 			aria-label="Full Tracklist — Music Week 2026"
 		>
 			<header class="head">
-				<div>
-					<p class="mono sub">FULL LIST · {tracks.length} SONGS</p>
-					<h2>Music Week 2026</h2>
+				<div class="head-brand">
+					{#if coverUrl}
+						<img class="album-art" src={coverUrl} alt="Music Week 2026 cover" width="52" height="52" />
+					{/if}
+					<div>
+						<p class="mono sub">FULL LIST · {tracks.length} SONGS</p>
+						<h2>Music Week 2026</h2>
+					</div>
 				</div>
 				<button
 					bind:this={closeBtn}
@@ -197,9 +204,25 @@
 	.head {
 		display: flex;
 		justify-content: space-between;
-		align-items: flex-start;
+		align-items: center;
+		gap: 12px;
 		padding-bottom: 14px;
 		border-bottom: 1px dashed rgb(244 237 230 / 0.22);
+	}
+	.head-brand {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-width: 0;
+	}
+	.album-art {
+		width: 52px;
+		height: 52px;
+		border-radius: 6px;
+		object-fit: cover;
+		flex-shrink: 0;
+		border: 1px solid rgb(255 255 255 / 0.18);
+		box-shadow: 0 4px 16px rgb(255 46 136 / 0.25);
 	}
 	.sub {
 		color: #ffb13b;

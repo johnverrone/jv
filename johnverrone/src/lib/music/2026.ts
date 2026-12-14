@@ -128,8 +128,8 @@ export const music2026: MusicWeek2026 = {
 			}
 		]
 	},
-	playlistUrl: 'https://open.spotify.com/playlist/37i9dQZEVXgJWno2lsEmKK',
-	playlistId: '37i9dQZEVXgJWno2lsEmKK',
+	playlistUrl: 'https://open.spotify.com/playlist/0BOzALAT2Nryy66uxVrKqH',
+	playlistId: '0BOzALAT2Nryy66uxVrKqH',
 	// Playlist order = rank (#1 first). Order isn't final. Drinks and accents are still
 	// placeholders, cycled from the first pass. Spotify supplies the live title/artists.
 	tracks: [

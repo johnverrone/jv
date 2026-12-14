@@ -706,11 +706,45 @@
 
 <svelte:head>
 	<title>{data.title} · {data.tagline}</title>
-	<meta name="description" content="JV's music week 2026: the drive home from the afterparty." />
-	<meta property="og:title" content={`${data.title} · ${data.tagline}`} />
-	<meta property="og:description" content="The drive home from the afterparty." />
+	<meta
+		name="description"
+		content="A 2am neon drive home through JV's 22 favorite songs of 2026, drink pairings, and the live performance of the year."
+	/>
+	<meta name="theme-color" content="#05050a" />
+	<link rel="canonical" href="https://johnverrone.com/music/2026" />
+
+	<!-- Open Graph / iMessage / Slack / Discord / LinkedIn -->
+	<meta property="og:site_name" content="johnverrone" />
 	<meta property="og:type" content="website" />
 	<meta property="og:url" content="https://johnverrone.com/music/2026" />
+	<meta property="og:title" content={`${data.title} · ${data.tagline}`} />
+	<meta
+		property="og:description"
+		content="A 2am neon drive home through JV's 22 favorite songs of 2026, drink pairings, and the live performance of the year."
+	/>
+	<meta property="og:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
+	<meta property="og:image:secure_url" content="https://johnverrone.com/images/music/2026/og.jpg" />
+	<meta property="og:image:type" content="image/jpeg" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta
+		property="og:image:alt"
+		content="Music Week 2026 — Current Location: Last Call. A neon-lit 2am coastal highway drive past the Last Call dive bar toward a glowing skyline."
+	/>
+
+	<!-- X / Twitter -->
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content={`${data.title} · ${data.tagline}`} />
+	<meta
+		name="twitter:description"
+		content="A 2am neon drive home through JV's 22 favorite songs of 2026, drink pairings, and the live performance of the year."
+	/>
+	<meta name="twitter:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
+	<meta
+		name="twitter:image:alt"
+		content="Music Week 2026 — Current Location: Last Call"
+	/>
+
 	<link
 		href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Mono:wght@400;700&family=Yellowtail&display=swap"
 		rel="stylesheet"
@@ -893,6 +927,7 @@
 					hold={stereoHeld}
 					visible={stereoVisible}
 					onPreviewError={() => refreshTrackPreview(dialTrack.rank)}
+					onPause={stopCruise}
 				/>
 			{:else}
 				<Stereo
@@ -903,6 +938,7 @@
 					startAt={dialTrack?.startSeconds ?? 0}
 					hold={stereoHeld || pageHidden}
 					visible={stereoVisible}
+					onPause={stopCruise}
 				/>
 			{/if}
 		</div>
@@ -978,6 +1014,21 @@
 			style:pointer-events={outroOpacity > 0.4 ? 'auto' : 'none'}
 		>
 			<div class="outro-inner">
+				<a
+					class="outro-cover"
+					href={data.playlistUrl}
+					target="_blank"
+					rel="noreferrer"
+					aria-label="Open Music Week 2026 playlist on Spotify"
+				>
+					<img
+						src="/images/music/2026/cover.jpg"
+						alt="Music Week 2026 album cover"
+						width="148"
+						height="148"
+						loading="lazy"
+					/>
+				</a>
 				<p class="mono eyebrow">5:52 AM · home</p>
 				<h2>Sun's up.</h2>
 				<p class="lede">That's the drive. Here's the whole mix for the next one.</p>
@@ -1009,6 +1060,7 @@
 			performance={show}
 			activeRank={current?.rank ?? null}
 			playlistUrl={data.playlistUrl}
+			coverUrl="/images/music/2026/cover.jpg"
 			{metaFor}
 			onClose={() => (tabOpen = false)}
 			onJumpTrack={jumpTrack}
@@ -1018,9 +1070,20 @@
 
 	<section class="tracklist" class:sr-only={mode !== 'flat'} aria-label="Songs">
 		{#if mode === 'flat'}
-			<p class="mono eyebrow">{data.title}</p>
-			<h1>{data.tagline}</h1>
-			<p class="lede">{data.intro}</p>
+			<div class="flat-hero">
+				<img
+					class="flat-album"
+					src="/images/music/2026/cover.jpg"
+					alt="Music Week 2026 album cover"
+					width="140"
+					height="140"
+				/>
+				<div>
+					<p class="mono eyebrow">{data.title}</p>
+					<h1>{data.tagline}</h1>
+					<p class="lede">{data.intro}</p>
+				</div>
+			</div>
 		{/if}
 		<ol>
 			{#each road as t (t.rank)}
@@ -1430,6 +1493,42 @@
 			rgb(22 8 20 / 0.34) 52%,
 			rgb(22 8 20 / 0) 100%
 		);
+	}
+	.outro-cover {
+		display: inline-block;
+		margin-bottom: 16px;
+		border-radius: 12px;
+		overflow: hidden;
+		border: 1px solid rgb(255 255 255 / 0.2);
+		box-shadow:
+			0 16px 42px rgb(0 0 0 / 0.65),
+			0 0 32px rgb(255 46 136 / 0.32);
+		transition: transform 0.2s;
+	}
+	.outro-cover:hover {
+		transform: scale(1.03);
+	}
+	.outro-cover img {
+		display: block;
+		width: clamp(112px, 18vw, 152px);
+		height: clamp(112px, 18vw, 152px);
+		object-fit: cover;
+	}
+	.flat-hero {
+		display: flex;
+		align-items: center;
+		gap: 20px;
+		flex-wrap: wrap;
+		margin-bottom: 16px;
+	}
+	.flat-album {
+		width: 140px;
+		height: 140px;
+		border-radius: 10px;
+		object-fit: cover;
+		border: 1px solid rgb(255 255 255 / 0.16);
+		box-shadow: 0 12px 32px rgb(0 0 0 / 0.6);
+		flex-shrink: 0;
 	}
 	.outro h2 {
 		font-family: var(--display);

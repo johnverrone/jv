@@ -41,6 +41,8 @@
 		muted?: boolean;
 		/** Called once if a preview stream errors (e.g. expired Deezer token) to fetch a fresh URL. */
 		onPreviewError?: () => Promise<string | null>;
+		/** Fired when the user explicitly taps Pause (stops Cruise Control). */
+		onPause?: () => void;
 	}
 	let {
 		previewUrl,
@@ -55,7 +57,8 @@
 		playing = $bindable(false),
 		volume = 0.42,
 		muted = false,
-		onPreviewError
+		onPreviewError,
+		onPause
 	}: Props = $props();
 
 	let deckA: HTMLAudioElement | undefined = $state();
@@ -68,6 +71,10 @@
 	let streamError = $state(false);
 	let progress = $state(0);
 	let fadeRaf = 0;
+	/** Decks currently fading out that MUST be paused if the fade is interrupted early. */
+	let fadingOutDecks: HTMLAudioElement[] = [];
+	/** Deck index currently awaiting `play()` resolution so `onplay` doesn't pause it prematurely. */
+	let pendingDeckIdx: number | null = null;
 	let playSeq = 0;
 	let resumeAfterBackground = false;
 	let cancelHandoff: (() => void) | null = null;
@@ -99,9 +106,19 @@
 		}
 	}
 
-	function cancelFade() {
+	function cancelFade(pauseOutgoing = true) {
 		if (fadeRaf) cancelAnimationFrame(fadeRaf);
 		fadeRaf = 0;
+		if (pauseOutgoing && fadingOutDecks.length > 0) {
+			const toStop = fadingOutDecks;
+			fadingOutDecks = [];
+			for (const el of toStop) {
+				el.pause();
+				setVol(el, targetGain());
+			}
+		} else {
+			fadingOutDecks = [];
+		}
 	}
 
 	const targetGain = () => (muted ? 0 : Math.max(0, Math.min(1, volume)));
@@ -133,7 +150,7 @@
 		ms: number,
 		onDone?: () => void
 	) {
-		cancelFade();
+		cancelFade(true);
 		if (!supportsVolumeFade(el)) {
 			onDone?.();
 			return;
@@ -156,12 +173,13 @@
 	}
 
 	function runCrossfade(outEl: HTMLAudioElement, inEl: HTMLAudioElement, ms = CROSSFADE_MS) {
-		cancelFade();
+		cancelFade(true);
 		if (!supportsVolumeFade(inEl)) {
 			// iOS Safari: zero-gap handoff once incoming audio is flowing
 			outEl.pause();
 			return;
 		}
+		fadingOutDecks = [outEl];
 		const startOutVol = outEl.volume;
 		setVol(inEl, 0.001);
 		const t0 = performance.now();
@@ -177,6 +195,7 @@
 				fadeRaf = requestAnimationFrame(step);
 			} else {
 				fadeRaf = 0;
+				fadingOutDecks = [];
 				outEl.pause();
 				setVol(outEl, targetGain());
 				setVol(inEl, targetGain());
@@ -191,22 +210,48 @@
 	}
 
 	function pauseAll(smooth = false) {
-		cancelFade();
 		clearPendingHandoff();
-		const allowSmooth = smooth && (typeof document === 'undefined' || !document.hidden);
-		for (const el of getDecks()) {
-			if (!el || el.paused) continue;
-			if (allowSmooth && supportsVolumeFade(el)) {
-				const target = el;
-				fadeDeck(target, target.volume, 0, HOLD_FADE_MS, () => {
-					target.pause();
-					setVol(target, targetGain());
-				});
-			} else {
+		pendingDeckIdx = null;
+		const liveDecks = getDecks().filter((el): el is HTMLAudioElement => !!el && !el.paused);
+		const allowSmooth =
+			smooth &&
+			liveDecks.length > 0 &&
+			(typeof document === 'undefined' || !document.hidden) &&
+			supportsVolumeFade(liveDecks[0]);
+
+		if (!allowSmooth) {
+			cancelFade(true);
+			for (const el of getDecks()) {
+				if (!el) continue;
 				el.pause();
 				setVol(el, targetGain());
 			}
+			return;
 		}
+
+		// Fade ALL live decks together in a single rAF so mid-crossfade pauses never orphan the outgoing deck
+		cancelFade(false);
+		fadingOutDecks = liveDecks;
+		const startVols = liveDecks.map((el) => el.volume);
+		const t0 = performance.now();
+		const step = (now: number) => {
+			const t = Math.min(1, (now - t0) / HOLD_FADE_MS);
+			const e = t * t * (3 - 2 * t);
+			for (let i = 0; i < liveDecks.length; i++) {
+				setVol(liveDecks[i], startVols[i] * (1 - e));
+			}
+			if (t < 1) {
+				fadeRaf = requestAnimationFrame(step);
+			} else {
+				fadeRaf = 0;
+				fadingOutDecks = [];
+				for (const el of liveDecks) {
+					el.pause();
+					setVol(el, targetGain());
+				}
+			}
+		};
+		fadeRaf = requestAnimationFrame(step);
 	}
 
 	/** Immediately silence both decks when the browser/tab is backgrounded (no rAF delay). */
@@ -266,9 +311,17 @@
 	}
 
 	function crossfadeTo(url: string) {
+		// Finish/stop any prior outgoing fade so at most ONE deck (activeDeck) is playing before starting a new swap
+		cancelFade(true);
 		const outEl = activeDeck();
 		const inEl = idleDeck();
 		if (!outEl || !inEl || hold) return;
+
+		// Ensure the idle deck is guaranteed silent before evaluating current state
+		if (!inEl.paused) {
+			inEl.pause();
+			setVol(inEl, targetGain());
+		}
 
 		// Already playing this exact track on the active deck
 		if (loadedUrl === url && !outEl.paused && outEl.src !== SILENT_WAV) return;
@@ -319,10 +372,12 @@
 			if (!canFade && outIsPlaying) {
 				outEl.pause();
 			}
+			pendingDeckIdx = nextIdx;
 			const p = targetEl.play();
 			if (p) {
 				p.then(() => {
-					if (seq !== playSeq || hold) {
+					if (pendingDeckIdx === nextIdx) pendingDeckIdx = null;
+					if (seq !== playSeq || hold || !listening) {
 						targetEl.pause();
 						setVol(targetEl, targetGain());
 						return;
@@ -332,17 +387,24 @@
 					streamError = false;
 					activeIdx = nextIdx;
 					targetEl.muted = muted;
-					if (canFade && outIsPlaying) {
-						runCrossfade(outEl, targetEl, CROSSFADE_MS);
-					} else if (canFade) {
-						const g = targetGain();
-						fadeDeck(targetEl, Math.min(0.03, g), g, 420);
+					const otherEl = getDecks()[1 - nextIdx];
+					if (canFade && outIsPlaying && otherEl && !otherEl.paused) {
+						runCrossfade(otherEl, targetEl, CROSSFADE_MS);
+					} else {
+						if (otherEl && !otherEl.paused) otherEl.pause();
+						if (canFade) {
+							const g = targetGain();
+							fadeDeck(targetEl, Math.min(0.03, g), g, 420);
+						}
 					}
 				}).catch(() => {
+					if (pendingDeckIdx === nextIdx) pendingDeckIdx = null;
 					if (seq === playSeq && listening && !hold) {
 						needsTap = true;
 					}
 				});
+			} else {
+				pendingDeckIdx = null;
 			}
 		};
 
@@ -401,6 +463,7 @@
 			listening = false;
 			needsTap = false;
 			pauseAll(true);
+			onPause?.();
 		} else {
 			listening = true;
 			needsTap = false;
@@ -410,6 +473,13 @@
 	}
 
 	function syncPlayingState() {
+		// Defensive invariant: outside an active crossfade/startup, the idle deck must never remain playing
+		if (!fadeRaf && pendingDeckIdx === null) {
+			const idle = idleDeck();
+			if (idle && !idle.paused && idle.src !== SILENT_WAV) {
+				idle.pause();
+			}
+		}
 		const anyLive = getDecks().some((el) => el && !el.paused && el.src !== SILENT_WAV);
 		playing = anyLive;
 		if (anyLive) needsTap = false;
