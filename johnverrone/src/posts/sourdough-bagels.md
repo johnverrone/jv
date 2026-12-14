@@ -5,7 +5,7 @@ date: '2024-09-24'
 image: /first-post-banner.webp
 categories:
   - baking
-published: true
+published: false
 ---
 
 First time making sourdough bagels and they turned out FIRE.
