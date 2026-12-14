@@ -18,6 +18,8 @@ export interface WorldOptions {
 	high: boolean;
 	/** Flat spots in the hills (the drive-in lot). */
 	clearings?: { x: number; z: number; r: number }[];
+	/** Roadside spots (e.g. rooftop storefronts) where curve chevrons shouldn't block the facade. */
+	noChevron?: { z: number; side: number }[];
 }
 
 export interface WorldFrame {
@@ -26,6 +28,7 @@ export interface WorldFrame {
 	fog: THREE.Color;
 	density: number;
 	dawn: number;
+	time?: number;
 }
 
 export const TUNNEL_SPACING = 8;
@@ -141,8 +144,8 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 				h *= ss(c.r, c.r * 1.6, Math.hypot(x - c.x, z - c.z));
 			}
 			pos.setY(i, h > 0.05 ? h : -0.5);
-			const v = 0.012 + 0.028 * Math.min(1, h / 45) + 0.006 * vnoise(x * 0.3, z * 0.3);
-			colors.set([v * 0.85, v * 0.9, v * 1.2], i * 3);
+			const v = 0.014 + 0.03 * Math.min(1, h / 45) + 0.007 * vnoise(x * 0.3, z * 0.3);
+			colors.set([v * 0.92, v * 0.78, v * 1.32], i * 3);
 		}
 		geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 		const mat = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -233,17 +236,34 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 		for (let z = t0 - TUNNEL_SPACING / 2; z > t1; z -= TUNNEL_SPACING) lamps.push(place(z, 0, 6.5));
 		instanced(new THREE.BoxGeometry(0.45, 0.1, 1.8), lampMat, lamps);
 
-		// Subtle neon rib light strips tracing the tunnel ceiling/shoulder at intervals
+		// Curved neon arch ribs tracing the entire Warped Tunnel bore (alternating Vice cyan & hot pink)
+		const archPath = new THREE.CurvePath<THREE.Vector3>();
+		const archPts = [
+			new THREE.Vector3(-6.22, 0.35, 0),
+			new THREE.Vector3(-6.22, 4.5, 0),
+			new THREE.Vector3(-4.68, 6.42, 0),
+			new THREE.Vector3(4.68, 6.42, 0),
+			new THREE.Vector3(6.22, 4.5, 0),
+			new THREE.Vector3(6.22, 0.35, 0)
+		];
+		for (let i = 0; i < archPts.length - 1; i++) {
+			archPath.add(new THREE.LineCurve3(archPts[i], archPts[i + 1]));
+		}
+		const archGeo = new THREE.TubeGeometry(archPath, 20, 0.065, 5, false);
 		const ribMat = new THREE.MeshBasicMaterial({
-			color: new THREE.Color(0.25, 1.45, 1.8),
+			color: 0xffffff,
 			toneMapped: false
 		});
-		disposables.push(ribMat);
-		const ribPosts: THREE.Matrix4[] = [];
+		disposables.push(archGeo, ribMat);
+		const ribMatrices: THREE.Matrix4[] = [];
 		for (let z = t0 - 6; z > t1 + 4; z -= TUNNEL_SPACING * 2) {
-			for (const s of [-1, 1]) ribPosts.push(place(z, s * 6.22, 2.2));
+			ribMatrices.push(place(z, 0, 0));
 		}
-		instanced(new THREE.BoxGeometry(0.08, 3.6, 0.08), ribMat, ribPosts);
+		const ribIm = instanced(archGeo, ribMat, ribMatrices);
+		const cyanRib = new THREE.Color(0.24, 1.45, 1.85);
+		const pinkRib = new THREE.Color(1.85, 0.25, 0.95);
+		ribMatrices.forEach((_, i) => ribIm.setColorAt(i, i % 2 === 0 ? cyanRib : pinkRib));
+		if (ribIm.instanceColor) ribIm.instanceColor.needsUpdate = true;
 
 		// portals
 		const concrete = retro(0x2b2a2e, 1.3);
@@ -277,6 +297,7 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 	}
 
 	/* --------------------------------------------------------- overpass */
+	const overpassCars: { group: THREE.Group; dir: number; speed: number; offset: number }[] = [];
 	{
 		const concrete = retro(0x2f2d31, 1.1);
 		const g = new THREE.Group();
@@ -287,7 +308,19 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 			const rail = new THREE.Mesh(new THREE.BoxGeometry(110, 1.0, 0.3), concrete);
 			rail.position.set(0, 8.95, zz);
 			g.add(rail);
+			const topBar = new THREE.Mesh(new THREE.BoxGeometry(110, 0.08, 0.08), concrete);
+			topBar.position.set(0, 9.95, zz);
+			g.add(topBar);
 		}
+		const spanMat = new THREE.MeshBasicMaterial({
+			color: new THREE.Color(0.2, 1.1, 1.45),
+			toneMapped: false
+		});
+		disposables.push(spanMat);
+		const spanStrip = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.08, 0.08), spanMat);
+		spanStrip.position.set(0, 6.96, 4.02);
+		g.add(spanStrip);
+
 		for (const s of [-1, 1]) {
 			const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 7, 5), concrete);
 			pillar.position.set(s * 9.5, 3.5, 0);
@@ -305,6 +338,35 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 		tagMesh.position.set(-1.5, 7.7, 4.02);
 		tagMesh.rotation.z = 0.03;
 		g.add(tagMesh);
+
+		// Animated cross-traffic cruising across the overpass deck above you
+		const headCrossMat = new THREE.MeshBasicMaterial({
+			color: new THREE.Color(2.6, 2.3, 1.8),
+			toneMapped: false
+		});
+		const tailCrossMat = new THREE.MeshBasicMaterial({
+			color: new THREE.Color(2.4, 0.14, 0.2),
+			toneMapped: false
+		});
+		const bodyCrossMat = new THREE.MeshBasicMaterial({ color: 0x0a0912 });
+		disposables.push(headCrossMat, tailCrossMat, bodyCrossMat);
+		for (const spec of [
+			{ dir: 1, laneZ: 1.7, speed: 18, offset: 0 },
+			{ dir: -1, laneZ: -1.7, speed: 22, offset: 45 }
+		]) {
+			const cg = new THREE.Group();
+			const cb = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.0, 1.8), bodyCrossMat);
+			cb.position.y = 0.65;
+			const ch = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 1.5), headCrossMat);
+			ch.position.set(spec.dir * 2.15, 0.72, 0);
+			const ct = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 1.5), tailCrossMat);
+			ct.position.set(-spec.dir * 2.15, 0.74, 0);
+			cg.add(cb, ch, ct);
+			cg.position.set(0, 8.5, spec.laneZ);
+			g.add(cg);
+			overpassCars.push({ group: cg, dir: spec.dir, speed: spec.speed, offset: spec.offset });
+		}
+
 		scene.add(placeObj(g, opts.overpassZ));
 	}
 
@@ -331,7 +393,9 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 		for (let z = opts.startZ - 40; z > opts.endZ + 60; z -= 15) {
 			const t = turnRate(z);
 			if (Math.abs(t) < 0.0068 || inTunnel(z, 10)) continue;
-			const lat = t < 0 ? -6.3 : 6.3; // outside of the bend
+			const side = t < 0 ? -1 : 1;
+			if (opts.noChevron?.some((c) => c.side === side && Math.abs(z - c.z) < 22)) continue;
+			const lat = side * 6.3; // outside of the bend
 			chev.push(place(z, lat, 1.75));
 			cposts.push(place(z, lat, 0.6, 0));
 			flips.push(t < 0 ? 0 : 1);
@@ -393,6 +457,12 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 			shared.uFogColor.value.copy(f.fog);
 			shared.uFogDensity.value = f.density;
 			lampMat.color.setRGB(5, 2.6, 1.0).multiplyScalar(1 - f.dawn * 0.6);
+			const t = f.time ?? 0;
+			for (const oc of overpassCars) {
+				const span = 104;
+				const p = ((t * oc.speed + oc.offset) % span) - span / 2;
+				oc.group.position.x = oc.dir > 0 ? p : -p;
+			}
 		},
 		dispose() {
 			for (const d of disposables) d.dispose();

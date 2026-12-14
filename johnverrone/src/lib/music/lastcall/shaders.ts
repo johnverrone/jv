@@ -112,13 +112,29 @@ export const makeRoadShader = (curve: string) => ({
 
 			vec3 col = albedo * light;
 
-			// wet reflection: puddles are glassy, the rest is a streaky smear
-			float puddle = smoothstep(0.5, 0.72, fbm(p*vec2(0.28, 0.18) + 4.0));
-			float wet = (road*mix(0.45, 1.0, puddle) + shoulder*0.15) * (1.0 - paint*0.6) * (1.0 - inT*0.3);
-			vec2 wob = (vec2(noise(p*vec2(1.2, 0.5) + uTime*0.05), noise(p*vec2(1.2, 0.5) + 19.0)) - 0.5) * mix(0.018, 0.003, puddle);
+			// Retroreflective cat's-eye road studs (amber center + cool edge dots) flaring in headlights
+			float studHit = smoothstep(2.0, 9.0, ahead) * exp(-ahead / 58.0) * (0.25 + 0.75 * uHeadlightPower) * (1.0 - uDawn * 0.5);
+			float dzC = mod(p.y, 9.0) - 4.5;
+			float centerStud = smoothstep(0.16, 0.03, length(vec2(p.x, dzC)));
+			float dzE = mod(p.y + 4.5, 18.0) - 9.0;
+			float edgeStud = smoothstep(0.15, 0.03, length(vec2(ax - 4.1, dzE)));
+			col += vec3(2.4, 1.35, 0.22) * centerStud * studHit;
+			col += vec3(0.85, 1.45, 1.85) * edgeStud * studHit * 0.85;
+
+			// wet reflection: puddles are glassy with subtle rain ripples, the rest is a streaky smear
+			float puddle = smoothstep(0.48, 0.71, fbm(p*vec2(0.28, 0.18) + 4.0));
+			float wet = (road*mix(0.48, 1.0, puddle) + shoulder*0.18) * (1.0 - paint*0.58) * (1.0 - inT*0.28);
+			vec2 rpCell = floor(p * 1.6);
+			vec2 rpF = fract(p * 1.6) - 0.5;
+			float rpSeed = hash(rpCell);
+			float rpT = fract(uTime * 0.55 + rpSeed * 7.0);
+			float rpDist = length(rpF);
+			float ripple = sin((rpDist - rpT * 0.45) * 42.0) * smoothstep(0.12, 0.0, abs(rpDist - rpT * 0.45)) * (1.0 - rpT) * puddle * (1.0 - inT);
+			vec2 wob = (vec2(noise(p*vec2(1.2, 0.5) + uTime*0.05), noise(p*vec2(1.2, 0.5) + 19.0)) - 0.5) * mix(0.018, 0.003, puddle)
+				+ normalize(rpF + 0.001) * ripple * 0.0045;
 			// smear vertically like light on wet asphalt; per-pixel jitter hides the taps
 			vec3 refl = vec3(0.0);
-			float streak = mix(0.035, 0.008, puddle);
+			float streak = mix(0.035, 0.007, puddle);
 			float jit = hash(gl_FragCoord.xy + fract(uTime)*17.0);
 			for (int i = 0; i < 8; i++){
 				vec4 uv = vRefl;
@@ -128,8 +144,8 @@ export const makeRoadShader = (curve: string) => ({
 			}
 			refl /= 8.0;
 			vec3 V = normalize(uCam - vWorld);
-			float fres = 0.3 + 0.7*pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0);
-			col += refl * wet * fres * 0.9;
+			float fres = 0.34 + 0.66*pow(1.0 - clamp(V.y, 0.0, 1.0), 2.8);
+			col += refl * wet * fres * 1.05;
 
 			float dist = length(vWorld - uCam);
 			float f = 1.0 - exp(-pow(uFogDensity*dist, 2.0));
@@ -206,6 +222,17 @@ export const skyShader = {
 			dawn += vec3(1.4, 0.55, 0.25) * pow(sd, 18.0) * 0.6;
 
 			vec3 col = mix(night, dawn, smoothstep(0.0, 1.0, uDawn));
+
+			// Subtle coastal night/dawn cloud wisps catching city neon bounce & sunrise peach
+			float cMask = smoothstep(0.04, 0.16, h) * smoothstep(0.58, 0.18, h);
+			if (cMask > 0.001) {
+				vec2 cuv = vec2(az * 2.4 + uTime * 0.006, h * 9.5);
+				float cn = n1(cuv.x * 2.1 + n1(cuv.y * 1.7) * 1.8) * 0.6 + n1(cuv.x * 5.2 - cuv.y * 2.3) * 0.4;
+				float wisp = smoothstep(0.46, 0.84, cn) * cMask;
+				vec3 cloudNight = mix(vec3(0.16, 0.05, 0.18), vec3(0.07, 0.14, 0.22), smoothstep(-0.6, 0.6, sin(az * 2.0)));
+				vec3 cloudDawn = vec3(0.95, 0.46, 0.32);
+				col = mix(col, mix(cloudNight, cloudDawn, uDawn), wisp * 0.32);
+			}
 
 			// skyline (drawn before the ridge, so the hills cut off its base)
 			float cols = az*46.0;

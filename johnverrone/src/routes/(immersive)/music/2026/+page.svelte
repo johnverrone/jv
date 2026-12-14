@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { music2026 as data } from '$lib/music/2026';
+	import type { Drive, DriveFrame } from '$lib/music/lastcall/scene';
 	import {
 		DRIVEIN_EMBED_H,
 		DRIVEIN_EMBED_W,
-		type Drive,
-		type DriveFrame
-	} from '$lib/music/lastcall/scene';
-	import { driveInStop, hasDriveIn, segmentCount, stopForTrack } from '$lib/music/lastcall/layout';
+		driveInStop,
+		hasDriveIn,
+		segmentCount,
+		stopForTrack
+	} from '$lib/music/lastcall/layout';
 	import { createAmbienceAudio, type AmbienceAudio } from '$lib/music/lastcall/ambienceAudio';
 	import Stereo from '$lib/music/lastcall/Stereo.svelte';
 	import MobileStereo from '$lib/music/lastcall/MobileStereo.svelte';

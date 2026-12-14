@@ -13,3 +13,7 @@ export const driveInStop = () => 1;
 /** Stop index (1..SEGMENTS-1) for a track at countdown index `roadIdx` (0 = last rank). */
 export const stopForTrack = (roadIdx: number, showOnRoad: boolean) =>
 	roadIdx + 1 + (showOnRoad ? 1 : 0);
+
+/** Virtual 16:9 pixel dimensions for the CSS-projected Drive-In YouTube screen. */
+export const DRIVEIN_EMBED_W = 640;
+export const DRIVEIN_EMBED_H = 360;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DriveIn } from '../2026';
 import { along } from './curve';
+import { buildParkedCars, type CarAssets, type ParkedCarSpec } from './models';
 import { neonMat, neonStrokes, neonText, type NeonPart } from './neon';
 import { FONTS } from './textures';
 
@@ -78,6 +79,7 @@ export interface DriveInScene {
 	clearing: { x: number; z: number; r: number };
 	parts: NeonPart[];
 	update(t: number, dawn: number): void;
+	dispose(): void;
 }
 
 export function buildDriveIn(
@@ -85,6 +87,8 @@ export function buildDriveIn(
 	show: DriveIn,
 	centerZ: number,
 	dark: THREE.Material,
+	carAssets: CarAssets,
+	glow: THREE.Texture,
 	laneX = 1.9
 ): DriveInScene {
 	const dwellZ = centerZ + 28;
@@ -140,12 +144,16 @@ export function buildDriveIn(
 		lot.add(leg);
 	}
 
-	/* projection booth + beam (offset to the side so it never blocks the screen) */
+	/* projection booth + neon roof trim + beam (offset to the side so it never blocks the screen) */
 	const boothX = -11.5;
 	const boothZ = 10;
-	const booth = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.8, 3), dark);
-	booth.position.set(boothX, 1.4, boothZ);
+	const booth = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.9, 3.2), dark);
+	booth.position.set(boothX, 1.45, boothZ);
 	lot.add(booth);
+	const boothTrimMat = neonMat(0x22e4ff);
+	const boothTrim = new THREE.Mesh(new THREE.BoxGeometry(3.96, 0.1, 3.36), boothTrimMat);
+	boothTrim.position.set(boothX, 2.86, boothZ);
+	lot.add(boothTrim);
 	const lens = new THREE.Mesh(
 		new THREE.PlaneGeometry(0.5, 0.35),
 		new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 6), toneMapped: false })
@@ -174,41 +182,47 @@ export function buildDriveIn(
 	lot.updateMatrixWorld(true);
 	beam.lookAt(lot.localToWorld(from.clone()));
 
-	/* parked cars facing the screen */
-	const tail = new THREE.MeshBasicMaterial({
-		color: new THREE.Color(1.4, 0.06, 0.08),
-		toneMapped: false
-	});
+	/* Instanced sculpted retro coupes facing the screen (-Z) + retro drive-in speaker posts */
+	const carSpecs: ParkedCarSpec[] = [];
+	const speakerMats: THREE.Matrix4[] = [];
+	const sm = new THREE.Matrix4();
+	const sq = new THREE.Quaternion();
+	const sv = new THREE.Vector3();
+	const sOne = new THREE.Vector3(1, 1, 1);
+	const TINTS = [0x110e1c, 0x1a1024, 0x0c1622, 0x1e1318];
+	const GLOWS = [0xff2e88, 0x22e4ff, 0xa95cff];
+	let idx = 0;
 	for (const [row, z] of [-2, 6].entries()) {
 		for (let x = -10; x <= 10; x += 5.5) {
-			if (row === 1 && x < -7) continue; // leave space for the projection booth
+			if (row === 1 && x < -7) continue;
 			const jitter = Math.sin(x * 3.1 + row) * 0.5;
-			const car = new THREE.Group();
-			const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 4.4), dark);
-			body.position.y = 0.56;
-			const cab = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.52, 2.1), dark);
-			cab.position.set(0, 1.14, 0.25);
-			const glass = new THREE.Mesh(
-				new THREE.PlaneGeometry(1.42, 0.36),
-				new THREE.MeshBasicMaterial({ color: 0x1a1428 })
-			);
-			glass.position.set(0, 1.15, 1.31);
-			car.add(body, cab, glass);
-			if ((Math.round(x) + row * 5) % 2 === 0) {
-				for (const s of [-0.68, 0.68]) {
-					const l = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.05), tail);
-					l.position.set(s, 0.7, 2.22);
-					car.add(l);
-				}
-			}
-			car.position.set(x + jitter, 0, z + jitter * 0.45);
-			car.rotation.y = jitter * 0.05;
-			lot.add(car);
+			const cx = x + jitter;
+			const cz = z + jitter * 0.45;
+			carSpecs.push({
+				x: cx,
+				z: cz,
+				rotY: Math.PI + jitter * 0.05,
+				taillights: (Math.round(x) + row * 5) % 2 === 0,
+				underglow: idx % 3 === 0 ? GLOWS[idx % GLOWS.length] : undefined,
+				tint: TINTS[idx % TINTS.length]
+			});
+			sm.compose(sv.set(cx - 1.55, 0.65, cz - 0.6), sq, sOne);
+			speakerMats.push(sm.clone());
+			idx++;
 		}
 	}
+	const parkedFleet = buildParkedCars(lot, carAssets, carSpecs, glow);
+	const postGeo = new THREE.CylinderGeometry(0.04, 0.05, 1.3, 6);
+	const speakerPosts = new THREE.InstancedMesh(postGeo, dark, Math.max(1, speakerMats.length));
+	speakerMats.forEach((mm, i) => speakerPosts.setMatrixAt(i, mm));
+	speakerPosts.instanceMatrix.needsUpdate = true;
+	lot.add(speakerPosts);
 
 	/* marquee by the road right before you pull up */
-	const parts: NeonPart[] = [{ mat: borderMat, base: new THREE.Color(0xff3d9a), gain: 1.15 }];
+	const parts: NeonPart[] = [
+		{ mat: borderMat, base: new THREE.Color(0xff3d9a), gain: 1.15 },
+		{ mat: boothTrimMat, base: new THREE.Color(0x22e4ff), gain: 1.5 }
+	];
 	const mz = dwellZ + 26;
 	const m = along(mz, -9.2);
 	const marquee = new THREE.Group();
@@ -295,6 +309,10 @@ export function buildDriveIn(
 		update(t, dawn) {
 			screenMat.uniforms.uTime.value = t;
 			screenMat.uniforms.uPower.value = 1 - dawn * 0.5;
+		},
+		dispose() {
+			parkedFleet.dispose();
+			postGeo.dispose();
 		}
 	};
 }

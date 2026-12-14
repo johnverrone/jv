@@ -9,18 +9,22 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import type { DriveIn, Track } from '../2026';
 import { buildDriveIn } from './drivein';
 import { quadToMatrix3d, type ScreenPoint } from './homography';
-import { hasDriveIn } from './layout';
+import { DRIVEIN_EMBED_H, DRIVEIN_EMBED_W, hasDriveIn } from './layout';
 import { GLASSES } from './glasses';
+import {
+	buildCitySkyline,
+	buildLastCallBar,
+	buildRoadsideVignettes,
+	buildTrafficCar,
+	createCarAssets,
+	createCobraLampGeometry
+} from './models';
 import { neonMat, neonStrokes, neonText, type NeonPart } from './neon';
 import { makeRoadShader, skyShader, rainShader, gradeShader } from './shaders';
 import { START_Z, along, curveGLSL, frameAt, setEnding, turnRate } from './curve';
 import { TUNNEL_SPACING, buildWorld } from './world';
 import { buildAmbience } from './ambience';
 import { FONTS, glowTexture, mileMarkerTexture } from './textures';
-
-/** Virtual 16:9 pixel dimensions for the CSS-projected Drive-In YouTube screen. */
-export const DRIVEIN_EMBED_W = 640;
-export const DRIVEIN_EMBED_H = 360;
 
 export interface DriveFrame {
 	/** Scroll progress 0..1 after smoothing. */
@@ -103,6 +107,8 @@ interface Sign {
 	index: number;
 	z: number;
 	side: number;
+	lat: number;
+	style: SignStyle;
 	accent: THREE.Color;
 	parts: NeonPart[];
 	board: THREE.MeshBasicMaterial;
@@ -121,7 +127,53 @@ const LAMP_WARM = new THREE.Color(1.0, 0.84, 0.62);
 
 interface SignResources {
 	dark: THREE.MeshBasicMaterial;
+	trim: THREE.MeshBasicMaterial;
+	glow: THREE.Texture;
 	texCache: Map<string, THREE.Texture>;
+}
+
+function storefrontWindowTexture(texCache: Map<string, THREE.Texture>) {
+	if (texCache.has('storefront')) return texCache.get('storefront')!;
+	const c = document.createElement('canvas');
+	c.width = 256;
+	c.height = 128;
+	const g = c.getContext('2d')!;
+	const bg = g.createLinearGradient(0, 0, 0, 128);
+	bg.addColorStop(0, '#ffaa4c');
+	bg.addColorStop(0.55, '#d65238');
+	bg.addColorStop(1, '#3b1530');
+	g.fillStyle = bg;
+	g.fillRect(0, 0, 256, 128);
+	g.fillStyle = 'rgba(10, 6, 18, 0.42)';
+	for (let y = 8; y < 66; y += 9) g.fillRect(0, y, 256, 3);
+	g.fillStyle = 'rgba(14, 7, 22, 0.7)';
+	g.fillRect(0, 102, 256, 26);
+	for (let x = 26; x < 236; x += 38) {
+		g.fillRect(x, 82, 14, 22);
+		g.beginPath();
+		g.arc(x + 7, 74, 7, 0, Math.PI * 2);
+		g.fill();
+	}
+	g.fillStyle = 'rgba(255, 255, 255, 0.14)';
+	g.beginPath();
+	g.moveTo(30, 0);
+	g.lineTo(72, 0);
+	g.lineTo(24, 128);
+	g.lineTo(-14, 128);
+	g.closePath();
+	g.fill();
+	g.strokeStyle = '#08060e';
+	g.lineWidth = 8;
+	g.strokeRect(4, 4, 248, 120);
+	g.beginPath();
+	g.moveTo(128, 0);
+	g.lineTo(128, 128);
+	g.stroke();
+
+	const t = new THREE.CanvasTexture(c);
+	t.colorSpace = THREE.SRGBColorSpace;
+	texCache.set('storefront', t);
+	return t;
 }
 
 function washTexture(texCache: Map<string, THREE.Texture>, n: number) {
@@ -306,13 +358,22 @@ function buildSign(
 		group.add(new THREE.Mesh(beacons, beaconMat));
 		parts.push({ mat: beaconMat, base: new THREE.Color(1, 0.68, 0.2), gain: 1.5 });
 	} else if (style === 'motel') {
-		// Tall retro motel pylon + stepped marquee crest with chase bulbs
+		// Tall Art Deco / Googie motel pylon with twin fins, vertical neon spine & chase bulbs
 		const pylon = mergeGeometries([
 			new THREE.BoxGeometry(0.75, lift + 0.4, 0.55).translate(0, lift / 2, -0.2),
+			new THREE.BoxGeometry(0.16, lift + 0.1, 0.85).translate(-0.56, lift / 2, -0.15),
+			new THREE.BoxGeometry(0.16, lift + 0.1, 0.85).translate(0.56, lift / 2, -0.15),
+			new THREE.BoxGeometry(1.5, 0.34, 0.95).translate(0, 0.17, -0.15),
 			new THREE.BoxGeometry(W * 0.62, 0.65, 0.32).translate(0, lift + H + 0.32, -0.02),
 			new THREE.BoxGeometry(W * 0.34, 0.42, 0.32).translate(0, lift + H + 0.84, -0.02)
 		])!;
 		group.add(new THREE.Mesh(pylon, res.dark));
+		const spineMat = neonMat(accent);
+		const spine = new THREE.Mesh(new THREE.BoxGeometry(0.08, lift - 0.5, 0.08), spineMat);
+		spine.position.set(0, lift * 0.5 + 0.1, 0.12);
+		group.add(spine);
+		parts.push({ mat: spineMat, base: accent.clone(), gain: 1.5 });
+
 		const bulbGeos: THREE.BufferGeometry[] = [];
 		const bulbCount = 11;
 		for (let b = 0; b < bulbCount; b++) {
@@ -323,22 +384,98 @@ function buildSign(
 		group.add(new THREE.Mesh(mergeGeometries(bulbGeos)!, bulbMat));
 		parts.push({ mat: bulbMat, base: LAMP_WARM.clone(), gain: 1.45 });
 	} else if (style === 'rooftop') {
-		// Dive-bar rooftop sign perched on a dark roadside facade with warm glowing window slits
+		// Spruced-up Neon GTA Art Deco lounge / diner tucked cleanly behind the highway guardrail
+		const bW = 9.4;
+		const bH = lift - 0.18;
+		const bD = 4.6;
+		const bZ = -2.6;
+		const frontZ = bZ + bD / 2;
+
 		const bldg = mergeGeometries([
-			new THREE.BoxGeometry(W + 1.4, lift - 0.2, 4.4).translate(0, (lift - 0.2) / 2, -2.0),
-			new THREE.BoxGeometry(W + 1.8, 0.26, 4.7).translate(0, lift - 0.1, -2.0)
+			new THREE.BoxGeometry(bW, bH, bD).translate(0, bH / 2, bZ),
+			new THREE.BoxGeometry(bW + 0.36, 0.26, bD + 0.32).translate(0, bH + 0.1, bZ),
+			new THREE.BoxGeometry(bW * 0.56, 0.42, bD * 0.45).translate(0, bH + 0.36, bZ - 0.4),
+			new THREE.BoxGeometry(0.22, 0.7, 0.22).translate(-W * 0.34, lift - 0.05, -0.22),
+			new THREE.BoxGeometry(0.22, 0.7, 0.22).translate(W * 0.34, lift - 0.05, -0.22),
+			new THREE.BoxGeometry(1.5, 0.65, 1.4).translate(-2.4, bH + 0.45, bZ - 1.1)
 		])!;
 		group.add(new THREE.Mesh(bldg, res.dark));
-		const winGeos: THREE.BufferGeometry[] = [];
-		for (const wx of [-W * 0.3, 0, W * 0.3]) {
-			winGeos.push(new THREE.PlaneGeometry(1.9, 0.95).translate(wx, 1.55, 0.24));
-		}
+
+		const trim = mergeGeometries([
+			new THREE.BoxGeometry(0.32, bH + 0.2, 0.24).translate(-bW / 2 + 0.18, bH / 2, frontZ + 0.06),
+			new THREE.BoxGeometry(0.32, bH + 0.2, 0.24).translate(bW / 2 - 0.18, bH / 2, frontZ + 0.06),
+			new THREE.BoxGeometry(0.26, bH + 0.12, 0.22).translate(-1.35, bH / 2, frontZ + 0.05),
+			new THREE.BoxGeometry(0.26, bH + 0.12, 0.22).translate(1.35, bH / 2, frontZ + 0.05),
+			new THREE.BoxGeometry(3.2, 0.26, 1.15).translate(0, 2.38, frontZ + 0.55),
+			new THREE.BoxGeometry(bW + 0.5, 0.16, 0.75).translate(0, 0.08, frontZ + 0.36)
+		])!;
+		group.add(new THREE.Mesh(trim, res.trim));
+
+		const winGeos = mergeGeometries([
+			new THREE.PlaneGeometry(2.55, 1.48).translate(-2.95, 1.56, frontZ + 0.05),
+			new THREE.PlaneGeometry(2.55, 1.48).translate(2.95, 1.56, frontZ + 0.05)
+		])!;
 		const winMat = new THREE.MeshBasicMaterial({
-			color: new THREE.Color(1.0, 0.46, 0.22),
+			map: storefrontWindowTexture(res.texCache),
+			color: new THREE.Color(1.05, 0.96, 0.9),
 			toneMapped: false
 		});
-		group.add(new THREE.Mesh(mergeGeometries(winGeos)!, winMat));
-		parts.push({ mat: winMat, base: new THREE.Color(1.0, 0.46, 0.22), gain: 0.72 });
+		group.add(new THREE.Mesh(winGeos, winMat));
+		parts.push({ mat: winMat, base: new THREE.Color(1.05, 0.96, 0.9), gain: 0.95 });
+
+		const doorMat = new THREE.MeshBasicMaterial({
+			color: glassColor.clone(),
+			toneMapped: false
+		});
+		const doorMesh = new THREE.Mesh(
+			new THREE.PlaneGeometry(1.35, 2.18).translate(0, 1.16, frontZ + 0.04),
+			doorMat
+		);
+		group.add(doorMesh);
+		parts.push({ mat: doorMat, base: glassColor.clone(), gain: 0.62 });
+
+		const soffitMat = new THREE.MeshBasicMaterial({
+			color: LAMP_WARM.clone(),
+			toneMapped: false
+		});
+		const soffitMesh = new THREE.Mesh(
+			new THREE.PlaneGeometry(2.7, 0.85).rotateX(Math.PI / 2).translate(0, 2.24, frontZ + 0.52),
+			soffitMat
+		);
+		group.add(soffitMesh);
+		parts.push({ mat: soffitMat, base: LAMP_WARM.clone(), gain: 1.3 });
+
+		const roofNeonMat = neonMat(accent);
+		const roofStripe = new THREE.Mesh(
+			new THREE.BoxGeometry(bW + 0.42, 0.08, 0.08).translate(0, bH + 0.1, frontZ + 0.2),
+			roofNeonMat
+		);
+		group.add(roofStripe);
+		parts.push({ mat: roofNeonMat, base: accent.clone(), gain: 1.45 });
+
+		const awningNeonMat = neonMat(glassColor);
+		const awningStripe = new THREE.Mesh(
+			new THREE.BoxGeometry(3.26, 0.07, 0.07).translate(0, 2.38, frontZ + 1.14),
+			awningNeonMat
+		);
+		group.add(awningStripe);
+		parts.push({ mat: awningNeonMat, base: glassColor.clone(), gain: 1.55 });
+
+		const spillMat = new THREE.MeshBasicMaterial({
+			map: res.glow,
+			color: accent.clone(),
+			transparent: true,
+			opacity: 0.34,
+			blending: THREE.AdditiveBlending,
+			depthWrite: false,
+			toneMapped: false
+		});
+		const spill = new THREE.Mesh(
+			new THREE.PlaneGeometry(9.5, 4.2).rotateX(-Math.PI / 2).translate(0, 0.04, frontZ + 1.25),
+			spillMat
+		);
+		group.add(spill);
+		parts.push({ mat: spillMat, base: accent.clone(), gain: 0.52 });
 	} else {
 		const poleX = W / 2 - 1.4;
 		const poleGeo = new THREE.CylinderGeometry(0.12, 0.14, lift, 8);
@@ -451,7 +588,9 @@ function buildSign(
 
 	rigSign(group, parts, W, H, lift, finale ? 4 : 3, res);
 
-	const at = along(z, finale ? 0 : side * 11);
+	// Keep rooftop buildings set cleanly back behind the 5.9m highway guardrail on all curves
+	const lat = finale ? 0 : side * (style === 'rooftop' ? 12.2 : 11);
+	const at = along(z, lat);
 	group.position.set(at.x, 0, at.z);
 	group.rotation.y = at.heading + (finale ? 0 : -side * 0.42);
 
@@ -479,6 +618,8 @@ function buildSign(
 		index,
 		z,
 		side,
+		lat,
+		style,
 		accent,
 		parts,
 		board,
@@ -530,7 +671,9 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	const glow = glowTexture();
 	// Per-instance shared resources so navigating away & back never touches disposed GPU objects
 	const DARK = new THREE.MeshBasicMaterial({ color: 0x060609 });
-	const signRes: SignResources = { dark: DARK, texCache: new Map() };
+	const TRIM = new THREE.MeshBasicMaterial({ color: 0x151120 });
+	const signRes: SignResources = { dark: DARK, trim: TRIM, glow, texCache: new Map() };
+	const carAssets = createCarAssets(DARK);
 
 	/* sky */
 	const skyMat = new THREE.ShaderMaterial({
@@ -548,7 +691,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	/* drive-in (first stop right after leaving the bar) */
 	const driveIn =
 		hasShow && opts.driveIn
-			? buildDriveIn(scene, opts.driveIn, DRIVEIN_CENTER_Z, DARK, LANE_X)
+			? buildDriveIn(scene, opts.driveIn, DRIVEIN_CENTER_Z, DARK, carAssets, glow, LANE_X)
 			: null;
 
 	/* signs (countdown order, last one is #1 and gets the overhead gantry) */
@@ -579,7 +722,10 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		tunnel: TUNNEL,
 		overpassZ: OVERPASS_Z,
 		high,
-		clearings: driveIn ? [driveIn.clearing] : []
+		clearings: driveIn ? [driveIn.clearing] : [],
+		noChevron: signs
+			.filter((s) => s.style === 'rooftop')
+			.map((s) => ({ z: s.z, side: s.side }))
 	});
 
 	/* palms, uplights, power lines — keep the drive-in sightline clear too */
@@ -593,17 +739,29 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 				};
 			})()
 		: null;
+	const avoidList = [
+		...signs.map((s) => ({ ...along(s.z, s.lat), r: s.style === 'rooftop' ? 11 : 8 })),
+		...(driveIn ? [driveIn.clearing] : []),
+		...(driveInSight ? [driveInSight] : [])
+	];
 	const ambience = buildAmbience(scene, {
 		startZ: START_Z,
 		endZ: END_Z,
 		tunnel: TUNNEL,
 		overpassZ: OVERPASS_Z,
 		high,
-		avoid: [
-			...signs.map((s) => ({ ...along(s.z, s.side * 11), r: 8 })),
-			...(driveIn ? [driveIn.clearing] : []),
-			...(driveInSight ? [driveInSight] : [])
-		]
+		avoid: avoidList
+	});
+
+	/* 3D Neon Vice City distant skyline + roadside neon gas canopies */
+	const city = buildCitySkyline(scene, { startZ: START_Z, endZ: END_Z, high });
+	const vignettes = buildRoadsideVignettes(scene, {
+		startZ: START_Z,
+		endZ: END_Z,
+		tunnel: TUNNEL,
+		overpassZ: OVERPASS_Z,
+		avoid: avoidList,
+		glow
 	});
 
 	/* road: one big reflective plane, shaded procedurally */
@@ -629,14 +787,11 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	roadU.uHeadlightPower.value = 0.14;
 	scene.add(road);
 
-	/* streetlights (fully instanced, including camera-facing glow halos in 1 draw call) */
+	/* streetlights: sleek curved cobra-head lampposts + glowing luminaires + halos (3 draw calls total) */
 	const lampCount = Math.ceil((LAMP_START - (END_Z - 400)) / LAMP_SPACING);
-	const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 8, 6);
-	poleGeo.translate(0, 4, 0);
-	const armGeo = new THREE.BoxGeometry(2.6, 0.12, 0.12);
-	const headGeo = new THREE.BoxGeometry(0.9, 0.12, 0.35);
-	const poles = new THREE.InstancedMesh(poleGeo, DARK, lampCount);
-	const arms = new THREE.InstancedMesh(armGeo, DARK, lampCount);
+	const cobraGeo = createCobraLampGeometry();
+	const headGeo = new THREE.BoxGeometry(0.82, 0.08, 0.28);
+	const poles = new THREE.InstancedMesh(cobraGeo, DARK, lampCount);
 	const headMat = new THREE.MeshBasicMaterial({
 		color: new THREE.Color(4, 2.2, 0.9),
 		toneMapped: false
@@ -678,136 +833,75 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	const q = new THREE.Quaternion();
 	const UP = new THREE.Vector3(0, 1, 0);
 	const ONE = new THREE.Vector3(1, 1, 1);
-	const at = (z: number, lat: number, y: number) => {
+	const at = (z: number, lat: number, y: number, extraYaw = 0) => {
 		const a = along(z, lat);
-		q.setFromAxisAngle(UP, a.heading);
+		q.setFromAxisAngle(UP, a.heading + extraYaw);
 		return m4.compose(new THREE.Vector3(a.x, y, a.z), q, ONE);
 	};
+	const finaleZ = signs.length > 0 ? signs[signs.length - 1].z : -Infinity;
 	let placed = 0;
 	for (let j = 0; j < lampCount; j++) {
 		const side = j % 2 === 0 ? 1 : -1;
 		const z = LAMP_START - j * LAMP_SPACING;
-		// the tunnel has its own lights
+		// the tunnel has its own lights; keep the #1 gantry sightline unobstructed
 		if (z < TUNNEL[0] + 8 && z > TUNNEL[1] - 8) continue;
-		poles.setMatrixAt(placed, at(z, side * 6.4, 0));
-		arms.setMatrixAt(placed, at(z, side * 5.2, 7.9));
-		heads.setMatrixAt(placed, at(z, side * 4.0, 7.8));
-		halos.setMatrixAt(placed, at(z, side * 4.0, 7.5));
+		if (Math.abs(z - finaleZ) < 28) continue;
+		poles.setMatrixAt(placed, at(z, side * 6.4, 0, side < 0 ? Math.PI : 0));
+		heads.setMatrixAt(placed, at(z, side * 3.95, 7.86));
+		halos.setMatrixAt(placed, at(z, side * 3.95, 7.55));
 		placed++;
 	}
-	poles.count = arms.count = heads.count = halos.count = placed;
-	scene.add(poles, arms, heads, halos);
+	poles.count = heads.count = halos.count = placed;
+	scene.add(poles, heads, halos);
 
-	/* the bar we're leaving */
-	const bar = new THREE.Group();
-	const barParts: NeonPart[] = [];
-	const facade = new THREE.Mesh(
-		new THREE.BoxGeometry(8, 6, 22),
-		new THREE.MeshBasicMaterial({ color: 0x0a090d })
-	);
-	facade.position.set(16, 3, 18);
-	bar.add(facade);
-	const windowMat = new THREE.MeshBasicMaterial({
-		color: new THREE.Color(1.3, 0.55, 0.2),
-		toneMapped: false
-	});
-	for (const wz of [12, 16.5, 24]) {
-		const win = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.5), windowMat);
-		win.position.set(11.95, 2.2, wz);
-		win.rotation.y = -Math.PI / 2;
-		bar.add(win);
-	}
-	const door = new THREE.Mesh(
-		new THREE.PlaneGeometry(1.4, 2.6),
-		new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 0.2, 0.25), toneMapped: false })
-	);
-	door.position.set(11.95, 1.3, 20.3);
-	door.rotation.y = -Math.PI / 2;
-	bar.add(door);
-	const lastCall = neonText('Last Call', 0xff2e88, {
-		font: FONTS.neon,
-		size: 150,
-		scale: 0.012,
-		maxW: 9
-	});
-	lastCall.mesh.position.set(11.6, 6.6, 18);
-	lastCall.mesh.rotation.y = -Math.PI / 2;
-	bar.add(lastCall.mesh);
-	barParts.push({ mat: lastCall.mat, base: new THREE.Color(0xff2e88), gain: 2.6 });
-	const open = neonText('OPEN', 0xff3b3b, {
-		font: FONTS.display,
-		size: 90,
-		scale: 0.006,
-		maxW: 3,
-		tracking: 8
-	});
-	open.mesh.position.set(11.9, 3.4, 24);
-	open.mesh.rotation.y = -Math.PI / 2;
-	bar.add(open.mesh);
-	barParts.push({ mat: open.mat, base: new THREE.Color(0xff3b3b), gain: 2.2, glitch: true });
-	const barGlassMat = neonMat(0x22e4ff);
-	const barGlass = neonStrokes(GLASSES.martini, barGlassMat, 0.07);
-	barGlass.position.set(11.6, 5.0, 11.5);
-	barGlass.rotation.y = -Math.PI / 2;
-	barGlass.scale.setScalar(0.9);
-	bar.add(barGlass);
-	barParts.push({ mat: barGlassMat, base: new THREE.Color(0x22e4ff), gain: 2.4 });
-	scene.add(bar);
+	/* the Art Deco "Last Call" dive bar we're leaving */
+	const bar = buildLastCallBar(scene, carAssets, glow);
+	const barParts = bar.parts;
 
-	/* oncoming traffic: sculpted silhouette + ground headlight splash + red taillights */
-	const carBodyGeo = mergeGeometries([
-		new THREE.BoxGeometry(1.9, 0.65, 4.4).translate(0, 0.52, -2.2),
-		new THREE.BoxGeometry(1.52, 0.5, 2.0).translate(0, 1.06, -2.35)
-	])!;
-	const carGlassMat = new THREE.MeshBasicMaterial({ color: 0x161422 });
-	const carTailMat = new THREE.MeshBasicMaterial({
-		color: new THREE.Color(2.4, 0.12, 0.14),
-		toneMapped: false
+	/* oncoming traffic: sculpted Vice City sports coupes with headlight beams, crimson tailbar & neon underglow */
+	const UNDERGLOWS: (number | undefined)[] = [0x22e4ff, undefined, 0xff2e88];
+	const cars = Array.from({ length: 3 }, (_, i) => {
+		const built = buildTrafficCar(carAssets, glow, UNDERGLOWS[i]);
+		scene.add(built.group);
+		return {
+			g: built.group,
+			z: START_Z - 200 - i * 170,
+			speed: 30 + i * 6,
+			dispose: built.dispose
+		};
 	});
-	const carPoolMat = new THREE.MeshBasicMaterial({
+
+	/* distant night-sky aircraft/chopper gliding across downtown with strobing red/white beacons */
+	const chopperGroup = new THREE.Group();
+	const chopperRedMat = new THREE.SpriteMaterial({
 		map: glow,
-		color: new THREE.Color(0.55, 0.5, 0.42),
-		transparent: true,
+		color: new THREE.Color(2.4, 0.16, 0.16),
 		blending: THREE.AdditiveBlending,
 		depthWrite: false,
 		toneMapped: false
 	});
-	const cars = Array.from({ length: 3 }, (_, i) => {
-		const g = new THREE.Group();
-		const mat = new THREE.SpriteMaterial({
-			map: glow,
-			color: new THREE.Color(1.35, 1.28, 1.1),
-			blending: THREE.AdditiveBlending,
-			depthWrite: false,
-			toneMapped: false
-		});
-		for (const s of [-0.68, 0.68]) {
-			const sp = new THREE.Sprite(mat);
-			sp.position.set(s, 0.62, 0.05);
-			sp.scale.setScalar(1.05);
-			g.add(sp);
-			const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.06), carTailMat);
-			tl.position.set(s, 0.68, -4.42);
-			g.add(tl);
-		}
-		const pool = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 8.5).rotateX(-Math.PI / 2), carPoolMat);
-		pool.position.set(0, 0.04, 3.8);
-		g.add(pool);
-		const body = new THREE.Mesh(carBodyGeo, DARK);
-		const wind = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.4), carGlassMat);
-		wind.position.set(0, 1.05, -1.32);
-		wind.rotation.x = -0.35;
-		g.add(body, wind);
-		scene.add(g);
-		return { g, z: START_Z - 200 - i * 170, speed: 30 + i * 6 };
+	const chopperWhiteMat = new THREE.SpriteMaterial({
+		map: glow,
+		color: new THREE.Color(2.6, 2.8, 3.2),
+		blending: THREE.AdditiveBlending,
+		depthWrite: false,
+		toneMapped: false
 	});
+	const chopperRed = new THREE.Sprite(chopperRedMat);
+	chopperRed.scale.setScalar(6.5);
+	const chopperWhite = new THREE.Sprite(chopperWhiteMat);
+	chopperWhite.position.set(2.4, 0.5, 0);
+	chopperWhite.scale.setScalar(5.5);
+	chopperGroup.add(chopperRed, chopperWhite);
+	scene.add(chopperGroup);
 
-	/* subtle diegetic car hood & dash cowl catching neon reflections */
+	/* sculpted diegetic sports-car hood & dash cowl catching live neon & passing streetlight reflections */
 	const hoodMat = new THREE.ShaderMaterial({
 		uniforms: {
 			uAccent: { value: new THREE.Color(0xff2e88) },
 			uDawn: { value: 0 },
-			uHeadlight: { value: 0.14 }
+			uHeadlight: { value: 0.14 },
+			uRoadZ: { value: START_Z }
 		},
 		vertexShader: /* glsl */ `
 			varying vec2 vUv;
@@ -820,26 +914,31 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		`,
 		fragmentShader: /* glsl */ `
 			uniform vec3 uAccent;
-			uniform float uDawn, uHeadlight;
+			uniform float uDawn, uHeadlight, uRoadZ;
 			varying vec2 vUv;
 			varying float vX;
 			void main() {
-				// Soft curved automotive hood with dark matte dash cowl at bottom and glossy lacquer top
 				float cowl = smoothstep(0.32, 0.16, vUv.y);
-				float crest = smoothstep(0.58, 0.96, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
-				float creaseL = exp(-pow((vX + 0.72) * 3.8, 2.0));
-				float creaseR = exp(-pow((vX - 0.72) * 3.8, 2.0));
-				float creases = (creaseL + creaseR) * smoothstep(0.35, 0.85, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
-				float centerFade = exp(-vX * vX * 0.18);
+				float crest = smoothstep(0.55, 0.96, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
+				float creaseL = exp(-pow((vX + 0.68) * 4.4, 2.0));
+				float creaseR = exp(-pow((vX - 0.68) * 4.4, 2.0));
+				float innerL = exp(-pow((vX + 0.34) * 7.5, 2.0));
+				float innerR = exp(-pow((vX - 0.34) * 7.5, 2.0));
+				float creases = (creaseL + creaseR + (innerL + innerR) * 0.45) * smoothstep(0.34, 0.86, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
+				float centerFade = exp(-vX * vX * 0.17);
 
-				vec3 lacquer = vec3(0.01, 0.011, 0.017);
-				vec3 dash = vec3(0.005, 0.005, 0.009);
-				vec3 env = mix(uAccent * 0.11, vec3(0.28, 0.15, 0.19), uDawn);
-				vec3 glint = env * (crest * 0.85 * centerFade + creases * 0.45)
-					+ vec3(0.14, 0.12, 0.1) * crest * uHeadlight * 0.18 * centerFade;
+				float lampWave = pow(max(0.0, sin((uRoadZ * 0.1745) - vUv.y * 3.1)), 5.0) * (1.0 - uDawn * 0.8);
+
+				vec3 lacquer = vec3(0.011, 0.012, 0.02);
+				vec3 dash = vec3(0.005, 0.005, 0.01);
+				vec3 env = mix(uAccent * 0.14, vec3(0.32, 0.17, 0.21), uDawn);
+				vec3 glint = env * (crest * 0.92 * centerFade + creases * 0.52)
+					+ vec3(0.28, 0.16, 0.07) * lampWave * (crest * 0.55 + creases * 0.35) * centerFade
+					+ vec3(0.14, 0.12, 0.1) * crest * uHeadlight * 0.2 * centerFade;
+				float cowlLip = smoothstep(0.36, 0.29, vUv.y) * smoothstep(0.22, 0.29, vUv.y) * exp(-vX * vX * 0.6);
+				dash += mix(uAccent, vec3(0.18, 0.85, 1.0), 0.5) * cowlLip * 0.07 * (1.0 - uDawn * 0.7);
 
 				vec3 col = mix(lacquer + glint, dash, cowl);
-				// Clean curved hood silhouette at the top edge, solid dark all the way to screen bottom
 				float topEdge = smoothstep(1.0, 0.92, vUv.y);
 				gl_FragColor = vec4(col, topEdge * 0.96);
 			}
@@ -1088,16 +1187,29 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		hoodMat.uniforms.uAccent.value.copy(moodColor);
 		hoodMat.uniforms.uDawn.value = dawn;
 		hoodMat.uniforms.uHeadlight.value = headlightPower;
+		hoodMat.uniforms.uRoadZ.value = z;
+		const fogDensity = lerp(0.0095, 0.0055, dawn);
 		world.update({
 			cam: camera.position,
 			camF,
 			fog: fogC,
-			density: lerp(0.0095, 0.0055, dawn),
-			dawn
+			density: fogDensity,
+			dawn,
+			time: t
 		});
 		ambience.update(dawn);
+		city.update(t, dawn, fogC, fogDensity);
+		vignettes.update(dawn);
+		const nightVis = 1 - dawn * 0.85;
+		chopperGroup.position.set(
+			camera.position.x + Math.sin(t * 0.07) * 210,
+			86 + Math.sin(t * 0.25) * 4,
+			camera.position.z - 390
+		);
+		chopperRedMat.opacity = (0.3 + 0.7 * (Math.sin(t * 4.2) > 0.35 ? 1 : 0)) * nightVis;
+		chopperWhiteMat.opacity = (Math.sin(t * 6.5 + 1.2) > 0.82 ? 1 : 0) * nightVis;
 		roadU.uFogColor.value.copy(fogC);
-		roadU.uFogDensity.value = lerp(0.0095, 0.0055, dawn);
+		roadU.uFogDensity.value = fogDensity;
 		roadU.uLampPower.value = 1 - dawn * 0.85;
 		headMat.color.setRGB(4, 2.2, 0.9).multiplyScalar(1 - dawn * 0.8);
 		haloMat.uniforms.uColor.value.setRGB(1.5, 0.72, 0.28).multiplyScalar(1 - dawn * 0.9);
@@ -1263,6 +1375,15 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			signRes.texCache.clear();
 			if (!disposedTexs.has(glow)) glow.dispose();
 			if (!disposedMats.has(DARK)) DARK.dispose();
+			if (!disposedMats.has(TRIM)) TRIM.dispose();
+			driveIn?.dispose();
+			bar.dispose();
+			city.dispose();
+			vignettes.dispose();
+			for (const c of cars) c.dispose();
+			carAssets.dispose();
+			chopperRedMat.dispose();
+			chopperWhiteMat.dispose();
 			road.dispose();
 			world.dispose();
 			ambience.dispose();
