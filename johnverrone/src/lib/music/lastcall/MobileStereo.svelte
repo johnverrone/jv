@@ -43,6 +43,8 @@
 		onPreviewError?: () => Promise<string | null>;
 		/** Fired when the user explicitly taps Pause (stops Cruise Control). */
 		onPause?: () => void;
+		/** Fired when the user explicitly opts into stereo audio from the player UI. */
+		onOptIn?: () => void;
 	}
 	let {
 		previewUrl,
@@ -58,14 +60,17 @@
 		volume = 0.42,
 		muted = false,
 		onPreviewError,
-		onPause
+		onPause,
+		onOptIn
 	}: Props = $props();
 
 	let deckA: HTMLAudioElement | undefined = $state();
 	let deckB: HTMLAudioElement | undefined = $state();
 	let activeIdx = 0; // 0 = deckA, 1 = deckB
 	let loadedUrl = $state<string | null>(null);
-	let listening = $state(true);
+	/** Stays false for scroll-only visitors until they tap any audio CTA (unified opt-in with Drive-In). */
+	let listening = $state(false);
+	let hasOptedIn = $state(false);
 	let unlocked = false;
 	let needsTap = $state(false);
 	let streamError = $state(false);
@@ -300,11 +305,17 @@
 		}
 	}
 
-	/** Arm playback & unlock both decks synchronously from a user tap. */
-	export function start() {
+	/** Opt into stereo audio & unlock both decks synchronously (stays held during Intro / Drive-In). */
+	export function optIn() {
+		hasOptedIn = true;
 		listening = true;
 		needsTap = false;
 		if (!unlocked) unlock();
+	}
+
+	/** Arm playback & unlock both decks synchronously from a user tap. */
+	export function start() {
+		optIn();
 		if (!hold && previewUrl) {
 			crossfadeTo(previewUrl);
 		}
@@ -465,9 +476,12 @@
 			pauseAll(true);
 			onPause?.();
 		} else {
+			hasOptedIn = true;
 			listening = true;
 			needsTap = false;
+			if (!unlocked) unlock();
 			unlocked = true;
+			onOptIn?.();
 			crossfadeTo(previewUrl);
 		}
 	}
@@ -508,6 +522,9 @@
 			if (untrack(() => listening) && cur && cur.paused) {
 				crossfadeTo(next);
 			}
+			return;
+		}
+		if (!untrack(() => listening)) {
 			return;
 		}
 		// Start immediately on first entry onto the highway; short debounce during fast scrolls
@@ -574,9 +591,9 @@
 	aria-label="Car stereo"
 	aria-hidden={!visible}
 >
-	{#if needsTap && previewUrl}
+	{#if (needsTap || !hasOptedIn) && previewUrl && !playing && !hold}
 		<button type="button" class="mono tap-hint" onclick={togglePlay}>
-			tap ▶ to start the stereo
+			Tap for sound 🔊
 		</button>
 	{/if}
 
@@ -591,6 +608,7 @@
 					type="button"
 					class="play-btn"
 					class:playing
+					class:invite={!hasOptedIn && !playing}
 					onclick={togglePlay}
 					aria-label={playing ? `Pause ${title}` : `Play ${title}`}
 				>
@@ -662,15 +680,21 @@
 		font-size: 0.64rem;
 	}
 	.tap-hint {
-		display: block;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
 		margin: 0 0 8px;
-		padding: 6px 12px;
-		border: 0;
+		padding: 7px 14px;
+		border: 1px solid rgb(255 177 59 / 0.85);
 		border-radius: 999px;
-		background: rgb(30 215 96 / 0.94);
-		color: #06140b;
+		background: rgb(255 177 59 / 0.22);
+		backdrop-filter: blur(10px);
+		color: #fff6ec;
 		cursor: pointer;
-		box-shadow: 0 6px 20px rgb(30 215 96 / 0.35);
+		box-shadow: 0 6px 22px rgb(255 177 59 / 0.32);
+	}
+	.tap-hint:hover {
+		background: rgb(255 177 59 / 0.34);
 	}
 	.card {
 		border-radius: 14px;
@@ -726,6 +750,9 @@
 	}
 	.play-btn:hover {
 		background: color-mix(in srgb, var(--accent) 36%, rgb(0 0 0 / 0.35));
+	}
+	.play-btn.invite {
+		box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 65%, transparent);
 	}
 	.tri {
 		font-size: 0.78rem;

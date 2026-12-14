@@ -245,7 +245,7 @@
 	function startGuidedIntro() {
 		hasUserGesture = true;
 		unlockEnv();
-		mobileStereo?.unlock();
+		mobileStereo?.optIn();
 		stereo?.start();
 	}
 
@@ -258,7 +258,7 @@
 		ambienceAudio?.playIgnition();
 		driveRef?.triggerIgnition();
 		// Unlock mobile <audio> synchronously inside this tap (stays silently held through the Drive-In)
-		mobileStereo?.unlock();
+		mobileStereo?.optIn();
 		stereo?.start();
 		// Give the headlights & wipers a brief cinematic beat before pulling off the curb
 		clearTimeout(startCarTimer);
@@ -330,7 +330,7 @@
 			mobileStereo?.start();
 			stereo?.start();
 		} else {
-			mobileStereo?.unlock();
+			mobileStereo?.optIn();
 		}
 		cruising = true;
 		cruiseY = window.scrollY;
@@ -461,6 +461,10 @@
 	function unmuteDriveIn() {
 		hasUserGesture = true;
 		if (globalMuted) globalMuted = false;
+		unlockEnv();
+		// Approving sound on the Drive-In also opts into the highway stereo so songs flow seamlessly next
+		mobileStereo?.optIn();
+		stereo?.start();
 		sendYtCommand('unMute');
 		sendYtCommand('playVideo');
 		ytMuted = false;
@@ -553,12 +557,8 @@
 		};
 
 		// Manual wheel or touch gesture takes over cleanly from Cruise Control
-		// and unlocks audio on first touch for the self-service scroll path on mobile.
+		// without silently opting scroll-only visitors into audio.
 		const onUserDriveIntent = (e: Event) => {
-			if (e.type === 'touchstart') {
-				if (!envUnlocked) unlockEnv();
-				mobileStereo?.unlock();
-			}
 			if (!cruising) return;
 			const el = e.target as HTMLElement | null;
 			if (el && el.closest('button, a, input, aside, nav, header, .stereo, .mstereo')) return;
@@ -813,8 +813,9 @@
 								ytAutoStartMuted = globalMuted;
 								ytMuted = globalMuted;
 								rolling = true;
-								// Unlock mobile <audio> & arm Spotify silently so scrolling past Bieberchella auto-starts Mile 25
-								mobileStereo?.unlock();
+								// Opt into audio synchronously so scrolling past Bieberchella auto-starts Mile 25
+								unlockEnv();
+								mobileStereo?.optIn();
 								stereo?.start();
 							}}
 							aria-label={`Play ${show.title}`}
@@ -959,6 +960,10 @@
 						visible={stereoVisible}
 						onPreviewError={() => refreshTrackPreview(dialTrack.rank)}
 						onPause={stopCruise}
+						onOptIn={() => {
+							hasUserGesture = true;
+							unlockEnv();
+						}}
 					/>
 				{:else}
 					<Stereo
