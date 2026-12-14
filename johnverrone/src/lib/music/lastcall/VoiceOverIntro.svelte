@@ -24,6 +24,7 @@
 	}: Props = $props();
 
 	let audioEl: HTMLAudioElement | undefined = $state();
+	let audioFailed = $state(false);
 	let elapsed = $state(0);
 	let started = $state(false);
 	let finished = $state(false);
@@ -46,14 +47,15 @@
 
 	function tick(now: number) {
 		if (!speaking) return;
-		if (audioEl && voiceOver.audioUrl && !audioEl.paused) {
-			elapsed = audioEl.currentTime;
+		const hasLiveAudio = !!(audioEl && voiceOver.audioUrl && !audioFailed);
+		if (hasLiveAudio && !audioEl!.paused) {
+			elapsed = audioEl!.currentTime;
 		} else {
 			const dt = Math.min(0.1, (now - lastTick) / 1000);
 			elapsed += dt;
 		}
 		lastTick = now;
-		if (elapsed >= duration && (!audioEl || !voiceOver.audioUrl || audioEl.ended)) {
+		if (elapsed >= duration && (!hasLiveAudio || audioEl!.ended)) {
 			speaking = false;
 			finished = true;
 			stopTimer();
@@ -68,11 +70,12 @@
 		finished = false;
 		if (elapsed >= duration - 0.1) elapsed = 0;
 		speaking = true;
-		if (audioEl && voiceOver.audioUrl) {
+		if (audioEl && voiceOver.audioUrl && !audioFailed) {
 			audioEl.muted = muted;
 			audioEl.currentTime = elapsed;
 			audioEl.play().catch(() => {
 				// Fallback to timed captions if audio isn't present or blocked
+				audioFailed = true;
 			});
 		}
 		lastTick = performance.now();
@@ -120,6 +123,9 @@
 			speaking = false;
 			finished = true;
 			stopTimer();
+		}}
+		onerror={() => {
+			audioFailed = true;
 		}}
 	></audio>
 {/if}

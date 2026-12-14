@@ -126,7 +126,7 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 		const zA = opts.startZ + 260;
 		const zB = opts.endZ - 700;
 		const len = zA - zB;
-		const geo = new THREE.PlaneGeometry(900, len, opts.high ? 200 : 120, opts.high ? 460 : 280);
+		const geo = new THREE.PlaneGeometry(900, len, opts.high ? 200 : 72, opts.high ? 460 : 160);
 		geo.rotateX(-Math.PI / 2);
 		geo.translate(0, 0, (zA + zB) / 2);
 		const pos = geo.attributes.position as THREE.BufferAttribute;

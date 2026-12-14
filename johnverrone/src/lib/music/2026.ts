@@ -107,8 +107,8 @@ export const music2026: MusicWeek2026 = {
 		"That's a wrap on the year. We're finishing a cold one at the bar reminiscing on what got us through the year. Grab the keys, hop in the driver's seat, and buckle up. It's time to take a drive.",
 	signoff: '- jv',
 	voiceOver: {
-		// Drop your recorded voice-over file at static/audio/lastcall-intro.mp3 and uncomment:
-		audioUrl: '/audio/lastcall-intro.m4a',
+		// Drop your recorded voice-over file at static/audio/lastcall-intro.m4a and uncomment:
+		// audioUrl: '/audio/lastcall-intro.m4a',
 		speaker: 'jv',
 		lines: [
 			{

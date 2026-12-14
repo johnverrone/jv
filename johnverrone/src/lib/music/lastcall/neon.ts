@@ -24,7 +24,7 @@ export function neonMat(color: THREE.ColorRepresentation, map?: THREE.Texture) {
 	});
 }
 
-export function strokeGeometry(s: Stroke, radius: number) {
+export function strokeGeometry(s: Stroke, radius: number, high = true) {
 	const v = s.pts.map(([x, y]) => new THREE.Vector3(x, y, 0));
 	let curve: THREE.Curve<THREE.Vector3>;
 	if (s.smooth) {
@@ -35,13 +35,13 @@ export function strokeGeometry(s: Stroke, radius: number) {
 		for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1]));
 		curve = path;
 	}
-	const segs = Math.max(8, Math.round(curve.getLength() * 22));
-	return new THREE.TubeGeometry(curve, segs, radius, 6, !!s.closed && !!s.smooth);
+	const segs = Math.max(8, Math.round(curve.getLength() * (high ? 22 : 13)));
+	return new THREE.TubeGeometry(curve, segs, radius, high ? 6 : 5, !!s.closed && !!s.smooth);
 }
 
-export function neonStrokes(strokes: Stroke[], mat: THREE.Material, radius = 0.05) {
+export function neonStrokes(strokes: Stroke[], mat: THREE.Material, radius = 0.05, high = true) {
 	const g = new THREE.Group();
-	for (const s of strokes) g.add(new THREE.Mesh(strokeGeometry(s, radius), mat));
+	for (const s of strokes) g.add(new THREE.Mesh(strokeGeometry(s, radius, high), mat));
 	return g;
 }
 
@@ -57,11 +57,19 @@ export function neonText(
 		/** Cap the height too (wrapped titles). */
 		maxH?: number;
 		tracking?: number;
+		/** Downscale offscreen canvas resolution on mobile while keeping identical 3D world size. */
+		resScale?: number;
 	}
 ) {
-	const t = textTexture(text, opts);
+	const rs = opts.resScale ?? 1;
+	const t = textTexture(text, {
+		...opts,
+		size: Math.max(18, Math.round(opts.size * rs)),
+		maxWidth: opts.maxWidth ? Math.round(opts.maxWidth * rs) : undefined,
+		tracking: opts.tracking ? opts.tracking * rs : undefined
+	});
 	const mat = neonMat(color, t.texture);
-	let h = t.texture.image.height * opts.scale;
+	let h = (t.texture.image.height / rs) * opts.scale;
 	let w = h * t.aspect;
 	if (w > opts.maxW) {
 		h *= opts.maxW / w;

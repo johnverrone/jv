@@ -576,7 +576,9 @@ const skyscraperShader = {
 			#endif
 			vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
 			vWorld = w.xyz;
-			vNormalW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+			mat3 mRot = mat3(modelMatrix[0].xyz, modelMatrix[1].xyz, modelMatrix[2].xyz);
+			mat3 iRot = mat3(instanceMatrix[0].xyz, instanceMatrix[1].xyz, instanceMatrix[2].xyz);
+			vNormalW = normalize(mRot * iRot * normal);
 			gl_Position = projectionMatrix * viewMatrix * w;
 		}
 	`,

@@ -153,7 +153,7 @@
 		const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 		return t * t * (3 - 2 * t);
 	};
-	const driveInOpacity = $derived(smooth(0.1, 0.6, f.driveIn));
+	const driveInOpacity = $derived(smooth(0.55, 0.88, f.driveIn));
 	const onSongHighway = $derived(f.segment >= (showOnRoad ? 1.5 : 0.45) && outroOpacity < 0.85);
 	const drivingHudVisible = $derived(introOpacity < 0.45 && outroOpacity < 0.85);
 	const stereoHeld = $derived(
@@ -471,7 +471,7 @@
 			driveInExited = false;
 			return;
 		}
-		if (f.driveIn > 0.55 && !rolling && !driveInExited && !tabOpen && !cruising) {
+		if (f.driveIn > 0.78 && !rolling && !driveInExited && !tabOpen && !cruising) {
 			// Desktop & Android with prior tap can autoplay with sound;
 			// iOS Safari (and zero-click desktop scroll or Global Mute) starts muted so playback rolls live immediately.
 			const startMuted = globalMuted || isIOSClient || !hasUserGesture;
@@ -613,65 +613,77 @@
 			hasUserGesture = true;
 		};
 
-		import('$lib/music/lastcall/scene').then(async ({ createDrive }) => {
-			if (disposed || !canvas) return;
-			mode = '3d';
-			const drive = await createDrive(canvas, {
-				tracks: road,
-				driveIn: show,
-				quality: lowPower ? 'low' : 'high',
-				onFrame: (frame) => {
-					ambienceAudio?.update({
-						mph: frame.mph,
-						intro: frame.intro,
-						dawn: frame.dawn,
-						inTunnel: frame.inTunnel,
-						passingCar: frame.passingCar,
-						ignited: frame.ignited,
-						duck: playing || rolling || voSpeaking
-					});
-					// Avoid 60Hz Svelte reactivity churn when the car is stationary
-					if (
-						Math.abs(frame.progress - f.progress) > 0.0005 ||
-						Math.abs(frame.segment - f.segment) > 0.002 ||
-						Math.round(frame.mph) !== Math.round(f.mph) ||
-						Math.abs(frame.intro - f.intro) > 0.003 ||
-						Math.abs(frame.dawn - f.dawn) > 0.003 ||
-						Math.abs(frame.driveIn - f.driveIn) > 0.003 ||
-						frame.activeTrackIndex !== f.activeTrackIndex ||
-						frame.focusIndex !== f.focusIndex ||
-						frame.driveInMatrix !== f.driveInMatrix ||
-						frame.ignited !== f.ignited ||
-						frame.inTunnel !== f.inTunnel
-					) {
-						f = frame;
+		const onContextLost = (e: Event) => {
+			e.preventDefault();
+			console.warn('[music/2026] WebGL context lost — switching to flat view');
+			mode = 'flat';
+		};
+		canvas?.addEventListener('webglcontextlost', onContextLost);
+
+		import('$lib/music/lastcall/scene')
+			.then(async ({ createDrive }) => {
+				if (disposed || !canvas) return;
+				const drive = await createDrive(canvas, {
+					tracks: road,
+					driveIn: show,
+					quality: lowPower ? 'low' : 'high',
+					onFrame: (frame) => {
+						ambienceAudio?.update({
+							mph: frame.mph,
+							intro: frame.intro,
+							dawn: frame.dawn,
+							inTunnel: frame.inTunnel,
+							passingCar: frame.passingCar,
+							ignited: frame.ignited,
+							duck: playing || rolling || voSpeaking
+						});
+						// Avoid 60Hz Svelte reactivity churn when the car is stationary
+						if (
+							Math.abs(frame.progress - f.progress) > 0.0005 ||
+							Math.abs(frame.segment - f.segment) > 0.002 ||
+							Math.round(frame.mph) !== Math.round(f.mph) ||
+							Math.abs(frame.intro - f.intro) > 0.003 ||
+							Math.abs(frame.dawn - f.dawn) > 0.003 ||
+							Math.abs(frame.driveIn - f.driveIn) > 0.003 ||
+							frame.activeTrackIndex !== f.activeTrackIndex ||
+							frame.focusIndex !== f.focusIndex ||
+							frame.driveInMatrix !== f.driveInMatrix ||
+							frame.ignited !== f.ignited ||
+							frame.inTunnel !== f.inTunnel
+						) {
+							f = frame;
+						}
+					}
+				});
+				if (disposed) {
+					drive.dispose();
+					return;
+				}
+				driveRef = drive;
+				mode = '3d';
+				readScroll();
+
+				// Support deep links like #mile-5, #drive-in, #sunrise
+				const hash = location.hash.toLowerCase();
+				if (hash === '#drive-in' && showOnRoad) {
+					drive.triggerIgnition();
+					scrollToStop(driveInStop(), true);
+				} else if (hash === '#sunrise') {
+					drive.triggerIgnition();
+					scrollToStop(SEGMENTS, true);
+				} else if (hash.startsWith('#mile-')) {
+					const r = Number(hash.slice(6));
+					const idx = road.findIndex((t) => t.rank === r);
+					if (idx >= 0) {
+						drive.triggerIgnition();
+						scrollToStop(stopForTrack(idx, showOnRoad), true);
 					}
 				}
+			})
+			.catch((err) => {
+				console.error('[music/2026] 3D scene failed to initialize:', err);
+				if (!disposed) mode = 'flat';
 			});
-			if (disposed) {
-				drive.dispose();
-				return;
-			}
-			driveRef = drive;
-			readScroll();
-
-			// Support deep links like #mile-5, #drive-in, #sunrise
-			const hash = location.hash.toLowerCase();
-			if (hash === '#drive-in' && showOnRoad) {
-				drive.triggerIgnition();
-				scrollToStop(driveInStop(), true);
-			} else if (hash === '#sunrise') {
-				drive.triggerIgnition();
-				scrollToStop(SEGMENTS, true);
-			} else if (hash.startsWith('#mile-')) {
-				const r = Number(hash.slice(6));
-				const idx = road.findIndex((t) => t.rank === r);
-				if (idx >= 0) {
-					drive.triggerIgnition();
-					scrollToStop(stopForTrack(idx, showOnRoad), true);
-				}
-			}
-		});
 
 		window.addEventListener('scroll', onScroll, { passive: true });
 		window.addEventListener('wheel', onUserDriveIntent, { passive: true });
@@ -700,6 +712,7 @@
 			window.removeEventListener('click', onAnyClick);
 			document.removeEventListener('visibilitychange', onVisibility);
 			window.removeEventListener('pagehide', pauseForBackground);
+			canvas?.removeEventListener('webglcontextlost', onContextLost);
 			ambienceAudio?.dispose();
 			driveRef?.dispose();
 		};
@@ -760,46 +773,48 @@
 
 		{#if show && showOnRoad && show.youtubeId && f.driveInMatrix}
 			<!-- YouTube player projected pixel-for-pixel inside the 3D Drive-In screen quad -->
-			<div
-				class="drivein-stage"
-				style:width={`${DRIVEIN_EMBED_W}px`}
-				style:height={`${DRIVEIN_EMBED_H}px`}
-				style:transform={f.driveInMatrix}
-				style:opacity={driveInOpacity}
-				style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
-			>
-				{#if rolling}
-					<iframe
-						bind:this={ytIframe}
-						onload={onYtLoad}
-						src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&mute=${ytAutoStartMuted ? 1 : 0}&rel=0&playsinline=1&cc_load_policy=0&iv_load_policy=3&enablejsapi=1${ytOrigin ? `&origin=${encodeURIComponent(ytOrigin)}` : ''}${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
-						title={`${show.title}: ${show.artist} at ${show.venue}`}
-						allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-						allowfullscreen
-					></iframe>
-				{:else}
-					<button
-						class="poster in-world"
-						onclick={() => {
-							hasUserGesture = true;
-							ytAutoStartMuted = globalMuted;
-							ytMuted = globalMuted;
-							rolling = true;
-							// Unlock mobile <audio> & arm Spotify silently so scrolling past Bieberchella auto-starts Mile 22
-							mobileStereo?.unlock();
-							stereo?.start();
-						}}
-						aria-label={`Play ${show.title}`}
-					>
-						<img
-							src={show.poster ?? `https://i.ytimg.com/vi/${show.youtubeId}/hqdefault.jpg`}
-							alt=""
-							loading="lazy"
-							onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
-						/>
-						<span class="play" aria-hidden="true">▶</span>
-					</button>
-				{/if}
+			<div class="drivein-clip">
+				<div
+					class="drivein-stage"
+					style:width={`${DRIVEIN_EMBED_W}px`}
+					style:height={`${DRIVEIN_EMBED_H}px`}
+					style:transform={f.driveInMatrix}
+					style:opacity={driveInOpacity}
+					style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
+				>
+					{#if rolling}
+						<iframe
+							bind:this={ytIframe}
+							onload={onYtLoad}
+							src={`https://www.youtube-nocookie.com/embed/${show.youtubeId}?autoplay=1&mute=${ytAutoStartMuted ? 1 : 0}&rel=0&playsinline=1&cc_load_policy=0&iv_load_policy=3&enablejsapi=1${ytOrigin ? `&origin=${encodeURIComponent(ytOrigin)}` : ''}${show.startSeconds ? `&start=${show.startSeconds}` : ''}`}
+							title={`${show.title}: ${show.artist} at ${show.venue}`}
+							allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+							allowfullscreen
+						></iframe>
+					{:else}
+						<button
+							class="poster in-world"
+							onclick={() => {
+								hasUserGesture = true;
+								ytAutoStartMuted = globalMuted;
+								ytMuted = globalMuted;
+								rolling = true;
+								// Unlock mobile <audio> & arm Spotify silently so scrolling past Bieberchella auto-starts Mile 25
+								mobileStereo?.unlock();
+								stereo?.start();
+							}}
+							aria-label={`Play ${show.title}`}
+						>
+							<img
+								src={show.poster ?? `https://i.ytimg.com/vi/${show.youtubeId}/hqdefault.jpg`}
+								alt=""
+								loading="lazy"
+								onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+							/>
+							<span class="play" aria-hidden="true">▶</span>
+						</button>
+					{/if}
+				</div>
 			</div>
 		{/if}
 
@@ -1627,12 +1642,18 @@
 	}
 
 	/* 3D-projected Drive-In screen overlay (locked onto the WebGL cinema screen quad) */
-	.drivein-stage {
+	.drivein-clip {
 		position: fixed;
+		inset: 0;
+		overflow: hidden;
+		pointer-events: none;
+		z-index: 4;
+	}
+	.drivein-stage {
+		position: absolute;
 		left: 0;
 		top: 0;
 		transform-origin: 0 0;
-		z-index: 4;
 		overflow: hidden;
 		border-radius: 3px;
 		background: transparent;

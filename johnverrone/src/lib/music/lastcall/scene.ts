@@ -130,6 +130,7 @@ interface SignResources {
 	trim: THREE.MeshBasicMaterial;
 	glow: THREE.Texture;
 	texCache: Map<string, THREE.Texture>;
+	high: boolean;
 }
 
 function storefrontWindowTexture(texCache: Map<string, THREE.Texture>) {
@@ -504,7 +505,8 @@ function buildSign(
 			}
 		],
 		frameMat,
-		0.036
+		0.036,
+		res.high
 	);
 	frame.position.set(0, boardY, 0.2);
 	group.add(frame);
@@ -537,12 +539,14 @@ function buildSign(
 
 	// glass
 	const glassMat = neonMat(glassColor);
-	const glass = neonStrokes(GLASSES[track.drink.glass], glassMat, 0.06);
+	const glass = neonStrokes(GLASSES[track.drink.glass], glassMat, 0.06, res.high);
 	const gs = finale ? 1.18 : 1.08;
 	glass.scale.setScalar(gs);
 	glass.position.set(W / 2 - PAD - glassW / 2, lift + 0.55, 0.25);
 	group.add(glass);
 	parts.push({ mat: glassMat, base: glassColor.clone(), gain: 1.65 });
+
+	const textResScale = res.high ? 1 : 0.62;
 
 	// title
 	const title = neonText(track.title, accent, {
@@ -551,7 +555,8 @@ function buildSign(
 		maxWidth: 1350,
 		scale: finale ? 0.0088 : 0.0084,
 		maxW: textW,
-		maxH: H * 0.42
+		maxH: H * 0.42,
+		resScale: textResScale
 	});
 	title.mesh.position.set(textX, boardY + H * 0.21, 0.22);
 	group.add(title.mesh);
@@ -566,7 +571,8 @@ function buildSign(
 		scale: 0.0068,
 		maxW: textW,
 		maxH: H * 0.21,
-		tracking: 3
+		tracking: 3,
+		resScale: textResScale
 	});
 	artist.mesh.position.set(textX, boardY - H * 0.07, 0.22);
 	group.add(artist.mesh);
@@ -580,7 +586,8 @@ function buildSign(
 		scale: 0.0064,
 		maxW: textW,
 		maxH: H * 0.145,
-		tracking: 2
+		tracking: 2,
+		resScale: textResScale
 	});
 	drink.mesh.position.set(textX, lift + 0.78, 0.22);
 	group.add(drink.mesh);
@@ -637,10 +644,14 @@ function buildSign(
 /* ------------------------------------------------------------- world */
 
 export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions): Promise<Drive> {
-	await Promise.all([
-		document.fonts.load(`150px "${FONTS.neon}"`),
-		document.fonts.load(`80px "${FONTS.display}"`)
-	]).catch(() => {});
+	// Never let slow mobile cellular font loads hang the 3D scene indefinitely
+	await Promise.race([
+		Promise.all([
+			document.fonts.load(`150px "${FONTS.neon}"`),
+			document.fonts.load(`80px "${FONTS.display}"`)
+		]).catch(() => {}),
+		new Promise((r) => setTimeout(r, 1500))
+	]);
 
 	const high = opts.quality === 'high';
 	const N = opts.tracks.length;
@@ -672,7 +683,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	// Per-instance shared resources so navigating away & back never touches disposed GPU objects
 	const DARK = new THREE.MeshBasicMaterial({ color: 0x060609 });
 	const TRIM = new THREE.MeshBasicMaterial({ color: 0x151120 });
-	const signRes: SignResources = { dark: DARK, trim: TRIM, glow, texCache: new Map() };
+	const signRes: SignResources = { dark: DARK, trim: TRIM, glow, texCache: new Map(), high };
 	const carAssets = createCarAssets(DARK);
 
 	/* sky */
@@ -964,9 +975,13 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	scene.add(camera);
 
 	/* post */
+	const canHalfFloat = renderer.capabilities.isWebGL2
+		? renderer.extensions.has('EXT_color_buffer_float') ||
+			renderer.extensions.has('EXT_color_buffer_half_float')
+		: renderer.extensions.has('EXT_color_buffer_half_float');
 	const rt = new THREE.WebGLRenderTarget(1, 1, {
-		type: THREE.HalfFloatType,
-		samples: high ? 4 : 0
+		type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+		samples: high && canHalfFloat ? 4 : 0
 	});
 	const composer = new EffectComposer(renderer, rt);
 	composer.addPass(new RenderPass(scene, camera));
@@ -1129,8 +1144,8 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 			const screenPitch = Math.atan2(driveIn.screen.y - EYE, dist);
 			// Aim slightly below the screen on phones so the 16:9 cinema sits in the upper half above the info bar
 			pitch += (screenPitch - (phone ? 0.14 : 0.045)) * near;
-			// Zoom in on desktop for a big cinema screen; keep phone wide enough so 16:9 fits edge-to-edge
-			zoom = (phone ? 0.06 : 0.32) * near;
+			// Zoom in on desktop for a big cinema screen; keep phone wide enough so 16:9 fits cleanly inside 390px
+			zoom = (phone ? -0.04 : 0.32) * near;
 			targetMood.set(0xff3d9a);
 		}
 		moodColor.lerp(targetMood, 1 - Math.exp(-dt * 2.4));
