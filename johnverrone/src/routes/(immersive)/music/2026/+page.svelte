@@ -121,9 +121,9 @@
 	const dialPreview = $derived(
 		dialTrack
 			? (previewOverrides[dialTrack.rank] ??
-				live.previews?.[dialTrack.rank] ??
-				dialTrack.previewUrl ??
-				null)
+					live.previews?.[dialTrack.rank] ??
+					dialTrack.previewUrl ??
+					null)
 			: null
 	);
 
@@ -741,10 +741,7 @@
 
 <svelte:head>
 	<title>{data.title} · {data.tagline}</title>
-	<meta
-		name="description"
-		content={`A 2am neon drive home through JV's ${N} favorite songs of 2026, drink pairings, and the live performance of the year.`}
-	/>
+	<meta name="description" content={`A 2am drive home through JV's ${N} favorite songs of 2026.`} />
 	<meta name="theme-color" content="#05050a" />
 	<link rel="canonical" href="https://johnverrone.com/music/2026" />
 
@@ -755,7 +752,7 @@
 	<meta property="og:title" content={`${data.title} · ${data.tagline}`} />
 	<meta
 		property="og:description"
-		content={`A 2am neon drive home through JV's ${N} favorite songs of 2026, drink pairings, and the live performance of the year.`}
+		content={`A 2am drive home through JV's ${N} favorite songs of 2026.`}
 	/>
 	<meta property="og:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
 	<meta property="og:image:secure_url" content="https://johnverrone.com/images/music/2026/og.jpg" />
@@ -764,7 +761,7 @@
 	<meta property="og:image:height" content="630" />
 	<meta
 		property="og:image:alt"
-		content="Music Week 2026 — Current Location: Last Call. A neon-lit 2am coastal highway drive past the Last Call dive bar toward a glowing skyline."
+		content="Music Week 2026. A neon-lit 2am drive home from the Last Call dive bar toward a glowing skyline."
 	/>
 
 	<!-- X / Twitter -->
@@ -772,13 +769,10 @@
 	<meta name="twitter:title" content={`${data.title} · ${data.tagline}`} />
 	<meta
 		name="twitter:description"
-		content={`A 2am neon drive home through JV's ${N} favorite songs of 2026, drink pairings, and the live performance of the year.`}
+		content={`A 2am drive home through JV's ${N} favorite songs of 2026.`}
 	/>
 	<meta name="twitter:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
-	<meta
-		name="twitter:image:alt"
-		content="Music Week 2026 — Current Location: Last Call"
-	/>
+	<meta name="twitter:image:alt" content="John - Music Week 2026" />
 
 	<link
 		href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Mono:wght@400;700&family=Yellowtail&display=swap"
@@ -841,254 +835,254 @@
 		<!-- Fixed visual-viewport HUD frame so iOS Chrome's bottom toolbar never cuts off bottom controls -->
 		<div class="hud-frame" style:--vvh={hudHeight ? `${hudHeight}px` : undefined}>
 			<header class="topbar">
-			<a href="/" class="mono back">← johnverrone</a>
-			<div class="mono dash">
-				<span class="clock">{clock}<small>AM</small></span>
-				<span class="mph">{Math.round(f.mph).toString().padStart(2, '0')}<small>MPH</small></span>
-				<button
-					type="button"
-					class="mono top-pill icon-pill"
-					class:muted={allMuted}
-					onclick={toggleGlobalMute}
-					aria-pressed={allMuted}
-					aria-label={allMuted ? 'Unmute all audio' : 'Mute all audio'}
-					title={allMuted ? 'Unmute all audio' : 'Mute all audio'}
-				>
-					{#if allMuted}
-						<svg viewBox="0 0 24 24" aria-hidden="true">
-							<path
-								d="M11 5 6 9H3v6h3l5 4V5Zm5.5 4.5 5 5m0-5-5 5"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-							/>
-						</svg>
-					{:else}
-						<svg viewBox="0 0 24 24" aria-hidden="true">
-							<path
-								d="M11 5 6 9H3v6h3l5 4V5Zm4.5 3.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-							/>
-						</svg>
-					{/if}
-				</button>
-				<button
-					type="button"
-					class="mono top-pill"
-					class:active={audioMenuOpen}
-					data-audio-toggle
-					onclick={() => {
-						audioMenuOpen = !audioMenuOpen;
-						if (audioMenuOpen) unlockEnv();
-					}}
-					aria-expanded={audioMenuOpen}
-					aria-label="Audio mixer controls"
-				>
-					AUDIO
-				</button>
-				<button
-					type="button"
-					class="mono top-pill"
-					onclick={() => {
-						audioMenuOpen = false;
-						tabOpen = true;
-					}}
-					aria-label="View full list of songs"
-				>
-					LIST
-				</button>
-			</div>
-		</header>
-
-		<AudioMixer
-			open={audioMenuOpen}
-			isIOS={isIOSClient}
-			{allMuted}
-			{musicVolume}
-			musicMuted={effectiveMusicMuted}
-			{envVolume}
-			envMuted={effectiveEnvMuted}
-			onClose={() => (audioMenuOpen = false)}
-			onToggleGlobalMute={toggleGlobalMute}
-			onSetMusicVol={setMusicVol}
-			onToggleMusicMute={toggleMusicMute}
-			onSetEnvVol={setEnvVol}
-			onToggleEnvMute={toggleEnvMute}
-		/>
-
-		{#if drivingHudVisible}
-			<RoadMap
-				stops={mapStops}
-				activeStop={activeMapStop}
-				progress01={mapProgress01}
-				accent={activeMapAccent}
-				onJump={jumpMapStop}
-			/>
-		{/if}
-
-		<!-- Unified bottom dock: neon car stereo (with JV's liner note) + Cruise pill (auto-stacks cleanly on mobile) -->
-		<div class="bottom-dock">
-			{#if onSongHighway}
-				<nav class="drive-nav" aria-label="Highway cruise control">
+				<a href="/" class="mono back">← johnverrone</a>
+				<div class="mono dash">
+					<span class="clock">{clock}<small>AM</small></span>
+					<span class="mph">{Math.round(f.mph).toString().padStart(2, '0')}<small>MPH</small></span>
 					<button
 						type="button"
-						class="mono nav-btn cruise"
-						class:on={cruising}
-						onclick={toggleCruise}
-						aria-pressed={cruising}
+						class="mono top-pill icon-pill"
+						class:muted={allMuted}
+						onclick={toggleGlobalMute}
+						aria-pressed={allMuted}
+						aria-label={allMuted ? 'Unmute all audio' : 'Mute all audio'}
+						title={allMuted ? 'Unmute all audio' : 'Mute all audio'}
 					>
-						<i></i>{cruising ? 'Cruising' : 'Cruise'}
-					</button>
-				</nav>
-			{/if}
-
-			{#if usePreviewStereo && dialTrack}
-				<MobileStereo
-					bind:this={mobileStereo}
-					bind:playing
-					previewUrl={dialPreview}
-					title={dialTrack.title}
-					artist={dialTrack.artists.join(', ')}
-					note={dialTrack.note}
-					accent={dialTrack.accent}
-					coverUrl={dialMeta?.cover?.url}
-					spotifyUrl={dialMeta?.url ?? dialTrack.spotifyUrl}
-					volume={musicVolume}
-					muted={effectiveMusicMuted}
-					hold={stereoHeld}
-					visible={stereoVisible}
-					onPreviewError={() => refreshTrackPreview(dialTrack.rank)}
-					onPause={stopCruise}
-				/>
-			{:else}
-				<Stereo
-					bind:this={stereo}
-					bind:playing
-					uri={dialTrack ? trackUri(dialTrack) : null}
-					label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
-					startAt={dialTrack?.startSeconds ?? 0}
-					hold={stereoHeld || pageHidden}
-					visible={stereoVisible}
-					onPause={stopCruise}
-				/>
-			{/if}
-		</div>
-
-		<section
-			class="intro"
-			style:opacity={introOpacity}
-			style:transform={`translateY(${-(1 - introOpacity) * 30}px)`}
-			style:visibility={introOpacity < 0.01 ? 'hidden' : 'visible'}
-		>
-			<p class="mono eyebrow">{data.tagline}</p>
-			<h1>{data.title}</h1>
-			<p class="lede">{data.intro}</p>
-			<p class="signoff">{data.signoff}</p>
-
-			{#if data.voiceOver}
-				<VoiceOverIntro
-					bind:this={vo}
-					voiceOver={data.voiceOver}
-					active={introOpacity > 0.3}
-					bind:speaking={voSpeaking}
-					muted={globalMuted}
-					onStart={startGuidedIntro}
-					onReadyToDrive={startTheCar}
-				/>
-			{:else}
-				<div class="intro-actions">
-					<button class="mono key" onclick={startTheCar} disabled={introOpacity < 0.5}>
-						Go on the ride →
-					</button>
-				</div>
-			{/if}
-
-			<p class="mono hint">or scroll to drive yourself <span>↓</span></p>
-		</section>
-
-		{#if show && showOnRoad}
-			<!-- Compact caption bar tucked cleanly below the 3D Drive-In screen -->
-			<aside
-				class="drivein-bar"
-				aria-label="Live performance of the year"
-				style:opacity={driveInOpacity}
-				style:transform={`translateY(${(1 - driveInOpacity) * 16}px)`}
-				style:visibility={driveInOpacity < 0.01 ? 'hidden' : 'visible'}
-				style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
-			>
-				<div class="drivein-copy">
-					<p class="mono eyebrow">live performance of the year</p>
-					<div class="drivein-title-row">
-						<h2>{show.title}</h2>
-						<span class="mono meta">{show.artist} · {show.venue}</span>
-					</div>
-					<p class="note">{show.note}</p>
-				</div>
-				<div class="drivein-actions">
-					{#if rolling && ytMuted && !globalMuted}
-						<button type="button" class="mono unmute-yt" onclick={unmuteDriveIn}>
-							Tap for sound 🔊
-						</button>
-					{/if}
-					<button type="button" class="mono next-songs" onclick={startSongCountdown}>
-						<SpotifyIcon aria-hidden="true" /> Start the Songs →
-					</button>
-					<a class="mono watch" href={show.link} target="_blank" rel="noreferrer">YouTube ↗</a>
-				</div>
-			</aside>
-		{/if}
-
-		<section
-			class="outro"
-			style:opacity={outroOpacity}
-			style:visibility={outroOpacity < 0.01 ? 'hidden' : 'visible'}
-			style:pointer-events={outroOpacity > 0.4 ? 'auto' : 'none'}
-		>
-			<div class="outro-inner">
-				<a
-					class="outro-cover"
-					href={data.playlistUrl}
-					target="_blank"
-					rel="noreferrer"
-					aria-label="Open Music Week 2026 playlist on Spotify"
-				>
-					<img
-						src="/images/music/2026/cover.jpg"
-						alt="Music Week 2026 album cover"
-						width="148"
-						height="148"
-						loading="lazy"
-					/>
-				</a>
-				<p class="mono eyebrow">5:52 AM · home</p>
-				<h2>Sun's up.</h2>
-				<p class="lede">That's the drive. Here's the whole mix for the next one.</p>
-				<div class="actions">
-					<a class="btn" href={data.playlistUrl} target="_blank" rel="noreferrer"
-						><SpotifyIcon aria-hidden="true" /> Open on Spotify</a
-					>
-					<button class="btn ghost" type="button" onclick={() => (tabOpen = true)}>
-						View Full List
+						{#if allMuted}
+							<svg viewBox="0 0 24 24" aria-hidden="true">
+								<path
+									d="M11 5 6 9H3v6h3l5 4V5Zm5.5 4.5 5 5m0-5-5 5"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							</svg>
+						{:else}
+							<svg viewBox="0 0 24 24" aria-hidden="true">
+								<path
+									d="M11 5 6 9H3v6h3l5 4V5Zm4.5 3.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							</svg>
+						{/if}
 					</button>
 					<button
-						class="btn ghost"
 						type="button"
+						class="mono top-pill"
+						class:active={audioMenuOpen}
+						data-audio-toggle
 						onclick={() => {
-							stopCruise();
-							window.scrollTo({ top: 0, behavior: 'smooth' });
+							audioMenuOpen = !audioMenuOpen;
+							if (audioMenuOpen) unlockEnv();
 						}}
+						aria-expanded={audioMenuOpen}
+						aria-label="Audio mixer controls"
 					>
-						Back to the bar ↑
+						AUDIO
+					</button>
+					<button
+						type="button"
+						class="mono top-pill"
+						onclick={() => {
+							audioMenuOpen = false;
+							tabOpen = true;
+						}}
+						aria-label="View full list of songs"
+					>
+						LIST
 					</button>
 				</div>
+			</header>
+
+			<AudioMixer
+				open={audioMenuOpen}
+				isIOS={isIOSClient}
+				{allMuted}
+				{musicVolume}
+				musicMuted={effectiveMusicMuted}
+				{envVolume}
+				envMuted={effectiveEnvMuted}
+				onClose={() => (audioMenuOpen = false)}
+				onToggleGlobalMute={toggleGlobalMute}
+				onSetMusicVol={setMusicVol}
+				onToggleMusicMute={toggleMusicMute}
+				onSetEnvVol={setEnvVol}
+				onToggleEnvMute={toggleEnvMute}
+			/>
+
+			{#if drivingHudVisible}
+				<RoadMap
+					stops={mapStops}
+					activeStop={activeMapStop}
+					progress01={mapProgress01}
+					accent={activeMapAccent}
+					onJump={jumpMapStop}
+				/>
+			{/if}
+
+			<!-- Unified bottom dock: neon car stereo (with JV's liner note) + Cruise pill (auto-stacks cleanly on mobile) -->
+			<div class="bottom-dock">
+				{#if onSongHighway}
+					<nav class="drive-nav" aria-label="Highway cruise control">
+						<button
+							type="button"
+							class="mono nav-btn cruise"
+							class:on={cruising}
+							onclick={toggleCruise}
+							aria-pressed={cruising}
+						>
+							<i></i>{cruising ? 'Cruising' : 'Cruise'}
+						</button>
+					</nav>
+				{/if}
+
+				{#if usePreviewStereo && dialTrack}
+					<MobileStereo
+						bind:this={mobileStereo}
+						bind:playing
+						previewUrl={dialPreview}
+						title={dialTrack.title}
+						artist={dialTrack.artists.join(', ')}
+						note={dialTrack.note}
+						accent={dialTrack.accent}
+						coverUrl={dialMeta?.cover?.url}
+						spotifyUrl={dialMeta?.url ?? dialTrack.spotifyUrl}
+						volume={musicVolume}
+						muted={effectiveMusicMuted}
+						hold={stereoHeld}
+						visible={stereoVisible}
+						onPreviewError={() => refreshTrackPreview(dialTrack.rank)}
+						onPause={stopCruise}
+					/>
+				{:else}
+					<Stereo
+						bind:this={stereo}
+						bind:playing
+						uri={dialTrack ? trackUri(dialTrack) : null}
+						label={dialTrack ? `${dialTrack.title} · ${dialTrack.artists[0]}` : ''}
+						startAt={dialTrack?.startSeconds ?? 0}
+						hold={stereoHeld || pageHidden}
+						visible={stereoVisible}
+						onPause={stopCruise}
+					/>
+				{/if}
 			</div>
-		</section>
+
+			<section
+				class="intro"
+				style:opacity={introOpacity}
+				style:transform={`translateY(${-(1 - introOpacity) * 30}px)`}
+				style:visibility={introOpacity < 0.01 ? 'hidden' : 'visible'}
+			>
+				<p class="mono eyebrow">{data.tagline}'s</p>
+				<h1>{data.title}</h1>
+				<p class="lede">{data.intro}</p>
+				<p class="signoff">{data.signoff}</p>
+
+				{#if data.voiceOver}
+					<VoiceOverIntro
+						bind:this={vo}
+						voiceOver={data.voiceOver}
+						active={introOpacity > 0.3}
+						bind:speaking={voSpeaking}
+						muted={globalMuted}
+						onStart={startGuidedIntro}
+						onReadyToDrive={startTheCar}
+					/>
+				{:else}
+					<div class="intro-actions">
+						<button class="mono key" onclick={startTheCar} disabled={introOpacity < 0.5}>
+							Go on the ride →
+						</button>
+					</div>
+				{/if}
+
+				<p class="mono hint">or scroll to drive yourself <span>↓</span></p>
+			</section>
+
+			{#if show && showOnRoad}
+				<!-- Compact caption bar tucked cleanly below the 3D Drive-In screen -->
+				<aside
+					class="drivein-bar"
+					aria-label="Live performance of the year"
+					style:opacity={driveInOpacity}
+					style:transform={`translateY(${(1 - driveInOpacity) * 16}px)`}
+					style:visibility={driveInOpacity < 0.01 ? 'hidden' : 'visible'}
+					style:pointer-events={driveInOpacity > 0.5 ? 'auto' : 'none'}
+				>
+					<div class="drivein-copy">
+						<p class="mono eyebrow">live performance of the year</p>
+						<div class="drivein-title-row">
+							<h2>{show.title}</h2>
+							<span class="mono meta">{show.artist} · {show.venue}</span>
+						</div>
+						<p class="note">{show.note}</p>
+					</div>
+					<div class="drivein-actions">
+						{#if rolling && ytMuted && !globalMuted}
+							<button type="button" class="mono unmute-yt" onclick={unmuteDriveIn}>
+								Tap for sound 🔊
+							</button>
+						{/if}
+						<button type="button" class="mono next-songs" onclick={startSongCountdown}>
+							<SpotifyIcon aria-hidden="true" /> Start the Songs →
+						</button>
+						<a class="mono watch" href={show.link} target="_blank" rel="noreferrer">YouTube ↗</a>
+					</div>
+				</aside>
+			{/if}
+
+			<section
+				class="outro"
+				style:opacity={outroOpacity}
+				style:visibility={outroOpacity < 0.01 ? 'hidden' : 'visible'}
+				style:pointer-events={outroOpacity > 0.4 ? 'auto' : 'none'}
+			>
+				<div class="outro-inner">
+					<a
+						class="outro-cover"
+						href={data.playlistUrl}
+						target="_blank"
+						rel="noreferrer"
+						aria-label="Open Music Week 2026 playlist on Spotify"
+					>
+						<img
+							src="/images/music/2026/cover.jpg"
+							alt="Music Week 2026 album cover"
+							width="148"
+							height="148"
+							loading="lazy"
+						/>
+					</a>
+					<p class="mono eyebrow">5:52 AM · home</p>
+					<h2>Sun's up.</h2>
+					<p class="lede">That's the drive. Here's the whole mix for the next one.</p>
+					<div class="actions">
+						<a class="btn" href={data.playlistUrl} target="_blank" rel="noreferrer"
+							><SpotifyIcon aria-hidden="true" /> Open on Spotify</a
+						>
+						<button class="btn ghost" type="button" onclick={() => (tabOpen = true)}>
+							View Full List
+						</button>
+						<button
+							class="btn ghost"
+							type="button"
+							onclick={() => {
+								stopCruise();
+								window.scrollTo({ top: 0, behavior: 'smooth' });
+							}}
+						>
+							Back to the bar ↑
+						</button>
+					</div>
+				</div>
+			</section>
 		</div>
 
 		<BarTab

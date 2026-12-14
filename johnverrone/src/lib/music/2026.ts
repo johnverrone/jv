@@ -102,7 +102,7 @@ export const NEON = {
 
 export const music2026: MusicWeek2026 = {
 	title: 'Music Week 2026',
-	tagline: 'Current Location: Last Call',
+	tagline: 'John Verrone',
 	intro:
 		"That's a wrap on the year. We're finishing a cold one at the bar reminiscing on what got us through the year. Grab the keys, hop in the driver's seat, and buckle up. It's time to take a drive.",
 	signoff: '- jv',

@@ -23,8 +23,5 @@ export const GET: RequestHandler = async ({ url }) => {
 		},
 		{ fresh }
 	);
-	return json(
-		{ url: previewUrl },
-		{ headers: { 'cache-control': 'no-store' } }
-	);
+	return json({ url: previewUrl }, { headers: { 'cache-control': 'no-store' } });
 };
