@@ -25,11 +25,18 @@ const edgeCache = (): Cache | undefined =>
 
 /** Dev/isolate in-memory cache so reloads don't re-hit iTunes/Deezer. */
 const memCache = new Map<string, { url: string | null; expiresAt: number }>();
+/** Single-entry bundle cache so SSR never burns N separate Cache API subrequests on Cloudflare Workers. */
+interface BundleEntry {
+	url: string;
+	expiresAt: number;
+}
+const bundleMemCache = new Map<string, Record<number, BundleEntry>>();
 /** Deduplicates concurrent lookups for the same track on a cold isolate. */
 const inFlight = new Map<string, Promise<string | null>>();
 
 export function resetPreviewCache() {
 	memCache.clear();
+	bundleMemCache.clear();
 	inFlight.clear();
 }
 
@@ -290,21 +297,119 @@ export async function resolvePreview(
 	}
 }
 
-/** Resolve official 30s preview URLs for a list of tracks with bounded concurrency. */
+/** Short deterministic fingerprint for a track list so the entire list shares 1 edge-cache entry. */
+function bundleHash(queries: PreviewQuery[]): string {
+	const raw = queries
+		.map((q) => `${q.rank}:${norm(q.title)}:${norm(q.artists[0] ?? '')}:${q.overrideUrl ?? ''}`)
+		.sort()
+		.join('|');
+	let h = 2166136261;
+	for (let i = 0; i < raw.length; i++) {
+		h ^= raw.charCodeAt(i);
+		h = Math.imul(h, 16777619);
+	}
+	return (h >>> 0).toString(36);
+}
+
+/**
+ * Resolve official 30s preview URLs for a list of tracks with bounded concurrency.
+ * Uses a SINGLE bundled Cloudflare edge-cache entry (1 match + 1 put) instead of
+ * N per-track cache operations so large playlists stay well below Cloudflare
+ * Workers' 50-subrequest limit.
+ */
 export async function resolvePreviews(
 	queries: PreviewQuery[],
 	concurrency = 5,
 	deps: PreviewDeps = {}
 ): Promise<Record<number, string>> {
-	const out: Record<number, string> = {};
-	const queue = [...queries];
-	await Promise.all(
-		Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-			for (let item = queue.shift(); item; item = queue.shift()) {
-				const url = await resolvePreview(item, deps);
-				if (url) out[item.rank] = url;
+	const nowFn = deps.now ?? Date.now;
+	const now = nowFn();
+	const cache = 'cache' in deps ? (deps.cache ?? undefined) : edgeCache();
+	const bKey = bundleHash(queries);
+	const cacheReq = new Request(`https://preview-cache.johnverrone.com/v2/bundle/${bKey}`);
+
+	let entries: Record<number, BundleEntry> = { ...(bundleMemCache.get(bKey) ?? {}) };
+	const hasAllFreshInMem = queries.every((q) => {
+		if (sanitizePreviewUrl(q.overrideUrl)) return true;
+		const e = entries[q.rank];
+		return !!e && e.expiresAt > now;
+	});
+
+	if (!hasAllFreshInMem && cache) {
+		try {
+			const hit = await cache.match(cacheReq);
+			if (hit) {
+				const body = (await hit.json()) as { entries?: Record<string, BundleEntry> };
+				if (body.entries) {
+					for (const [k, v] of Object.entries(body.entries)) {
+						const rank = Number(k);
+						const safe = sanitizePreviewUrl(v?.url);
+						if (safe && typeof v?.expiresAt === 'number' && v.expiresAt > now) {
+							entries[rank] = { url: safe, expiresAt: v.expiresAt };
+						}
+					}
+				}
 			}
-		})
-	);
+		} catch {
+			// ignore edge cache read error
+		}
+	}
+
+	const out: Record<number, string> = {};
+	const missing: PreviewQuery[] = [];
+	for (const q of queries) {
+		const override = sanitizePreviewUrl(q.overrideUrl);
+		if (override) {
+			out[q.rank] = override;
+			continue;
+		}
+		const cached = entries[q.rank];
+		if (cached && cached.expiresAt > now) {
+			out[q.rank] = cached.url;
+			continue;
+		}
+		missing.push(q);
+	}
+
+	if (missing.length > 0) {
+		const queue = [...missing];
+		const noPerItemCacheDeps: PreviewDeps = { ...deps, cache: null };
+		let resolvedAny = false;
+		await Promise.all(
+			Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+				for (let item = queue.shift(); item; item = queue.shift()) {
+					const url = await resolvePreview(item, noPerItemCacheDeps);
+					if (url) {
+						const ttl = url.includes('hdnea=') ? DEEZER_TTL : ITUNES_TTL;
+						entries[item.rank] = { url, expiresAt: nowFn() + ttl * 1000 };
+						out[item.rank] = url;
+						resolvedAny = true;
+					}
+				}
+			})
+		);
+
+		if (resolvedAny) {
+			bundleMemCache.set(bKey, entries);
+			if (cache) {
+				try {
+					await cache.put(
+						cacheReq,
+						new Response(JSON.stringify({ entries }), {
+							headers: {
+								'Content-Type': 'application/json',
+								'Cache-Control': `public, max-age=${ITUNES_TTL}`
+							}
+						})
+					);
+				} catch {
+					// ignore edge cache write error
+				}
+			}
+		}
+	} else {
+		bundleMemCache.set(bKey, entries);
+	}
+
 	return out;
 }

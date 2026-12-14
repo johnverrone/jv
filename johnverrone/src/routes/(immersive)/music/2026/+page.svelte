@@ -102,8 +102,9 @@
 	let cruiseY = 0;
 	let startCarTimer: ReturnType<typeof setTimeout> | undefined;
 	let ytCaptionTimer: ReturnType<typeof setTimeout> | undefined;
-	/** Refreshed preview URLs fetched on-demand if a signed Deezer token expires mid-drive. */
+	/** Refreshed preview URLs fetched on-demand if a signed Deezer token expires or SSR missed a track. */
 	let previewOverrides = $state<Record<number, string>>({});
+	const previewRequested = new Set<number>();
 
 	const YT_TARGET_ORIGIN = 'https://www.youtube-nocookie.com';
 
@@ -126,9 +127,9 @@
 			: null
 	);
 
-	async function refreshTrackPreview(rank: number): Promise<string | null> {
+	async function refreshTrackPreview(rank: number, fresh = true): Promise<string | null> {
 		try {
-			const res = await fetch(`/music/2026/preview?rank=${rank}&fresh=1`);
+			const res = await fetch(`/music/2026/preview?rank=${rank}${fresh ? '&fresh=1' : ''}`);
 			if (!res.ok) return null;
 			const body = (await res.json()) as { url?: string | null };
 			if (body.url) {
@@ -140,6 +141,25 @@
 		}
 		return null;
 	}
+
+	/** Client-side self-heal: if any active or upcoming track missed SSR preview lookup, fetch it on demand. */
+	$effect(() => {
+		if (!usePreviewStereo || typeof window === 'undefined') return;
+		const candidates: Track[] = [];
+		if (dialTrack) candidates.push(dialTrack);
+		const nextOnRoad =
+			f.activeTrackIndex >= 0 && f.activeTrackIndex + 1 < road.length
+				? road[f.activeTrackIndex + 1]
+				: null;
+		if (nextOnRoad) candidates.push(nextOnRoad);
+		for (const t of candidates) {
+			const hasUrl = !!(previewOverrides[t.rank] ?? live.previews?.[t.rank] ?? t.previewUrl);
+			if (!hasUrl && !previewRequested.has(t.rank)) {
+				previewRequested.add(t.rank);
+				void refreshTrackPreview(t.rank, false);
+			}
+		}
+	});
 	const clock = $derived.by(() => {
 		const mins = Math.round(127 + f.progress * (352 - 127));
 		const h = Math.floor(mins / 60);

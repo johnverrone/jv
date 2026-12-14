@@ -4,6 +4,7 @@ import {
 	overlapScore,
 	resetPreviewCache,
 	resolvePreview,
+	resolvePreviews,
 	sanitizePreviewUrl
 } from './previews';
 
@@ -199,5 +200,74 @@ describe('resolvePreview', () => {
 			{ fetch: fn, cache: null }
 		);
 		expect(url).toBe('https://audio-ssl.itunes.apple.com/collab.m4a');
+	});
+
+	it('bundles resolvePreviews into a single edge-cache match/put and only refreshes expired Deezer entries', async () => {
+		let matches = 0;
+		let puts = 0;
+		let stored: Response | undefined;
+		const fakeCache = {
+			match: async () => {
+				matches++;
+				return stored?.clone();
+			},
+			put: async (_req: Request, res: Response) => {
+				puts++;
+				stored = res.clone();
+			}
+		} as unknown as Cache;
+
+		let t = 1_000_000;
+		const now = () => t;
+		const fetched: string[] = [];
+		const fn = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			fetched.push(url);
+			if (url.includes('Housewife') && url.includes('itunes.apple.com')) {
+				return json(200, {
+					results: [
+						{
+							trackName: 'Housewife',
+							artistName: 'Tate McRae',
+							previewUrl: 'https://audio-ssl.itunes.apple.com/housewife.m4a'
+						}
+					]
+				});
+			}
+			if (url.includes('Crash%20First') && url.includes('api.deezer.com')) {
+				return json(200, {
+					data: [
+						{
+							title: 'Crash First',
+							artist: { name: 'honestav' },
+							preview: `https://cdnt-preview.dzcdn.net/crash.mp3?hdnea=exp=${t}`
+						}
+					]
+				});
+			}
+			return json(200, { results: [], data: [] });
+		}) as typeof fetch;
+
+		const list = [
+			{ rank: 25, title: 'Housewife', artists: ['Tate McRae'] },
+			{ rank: 1, title: 'Crash First', artists: ['honestav'] }
+		];
+
+		const first = await resolvePreviews(list, 2, { fetch: fn, cache: fakeCache, now });
+		expect(first[25]).toBe('https://audio-ssl.itunes.apple.com/housewife.m4a');
+		expect(first[1]).toContain('hdnea=exp=1000000');
+		expect(matches).toBe(1);
+		expect(puts).toBe(1);
+
+		// Simulate a cold isolate 5 minutes later: iTunes (#25) stays cached from bundle, only Deezer (#1) refreshes
+		resetPreviewCache();
+		t += 5 * 60 * 1000;
+		fetched.length = 0;
+		const second = await resolvePreviews(list, 2, { fetch: fn, cache: fakeCache, now });
+		expect(second[25]).toBe('https://audio-ssl.itunes.apple.com/housewife.m4a');
+		expect(second[1]).toContain(`hdnea=exp=${t}`);
+		expect(fetched.some((u) => u.includes('Housewife'))).toBe(false);
+		expect(matches).toBe(2);
+		expect(puts).toBe(2);
 	});
 });

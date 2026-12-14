@@ -38,8 +38,8 @@ export interface SpotifyDeps {
 	fetch?: typeof fetch;
 	sleep?: (ms: number) => Promise<void>;
 	now?: () => number;
-	/** Cloudflare's edge cache; omitted in node dev and tests. */
-	cache?: Cache;
+	/** Cloudflare's edge cache; pass `null` to skip per-track edge cache ops. */
+	cache?: Cache | null;
 	/** Longest Retry-After we'll wait inside a request before giving up. */
 	maxWaitMs?: number;
 	maxAttempts?: number;
@@ -95,7 +95,7 @@ export function createSpotify(env: SpotifyCreds, deps: SpotifyDeps = {}) {
 	const doFetch = deps.fetch ?? fetch;
 	const wait = deps.sleep ?? sleep;
 	const now = deps.now ?? Date.now;
-	const cache = 'cache' in deps ? deps.cache : edgeCache();
+	const cache = 'cache' in deps ? (deps.cache ?? undefined) : edgeCache();
 	const useMemCache = !('cache' in deps);
 	const maxWaitMs = deps.maxWaitMs ?? 8000;
 	const maxAttempts = deps.maxAttempts ?? 3;
