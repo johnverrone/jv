@@ -69,6 +69,41 @@ export function isSuspiciousCover(
 	return false;
 }
 
+const ALT_VARIANT_RE =
+	/\b(remix|reimagined|acoustic|stripped|live|sped up|slowed|instrumental|demo|nightcore|lo-?fi)\b/i;
+
+/** Deprioritize unsolicited remixes / reimagined / acoustic / live versions when the studio original exists. */
+export function isAlternateVariant(candidateTitle: string, wantTitle: string): boolean {
+	return ALT_VARIANT_RE.test(candidateTitle) && !ALT_VARIANT_RE.test(wantTitle);
+}
+
+function scoreCandidate(
+	candTitle: string,
+	candArtist: string,
+	wantTitle: string,
+	wantArtists: string[],
+	rawCandTitle = candTitle
+): number {
+	if (isSuspiciousCover(rawCandTitle, candArtist, wantTitle)) return 0;
+	const titleScore = overlapScore(candTitle, wantTitle);
+	const artistScores = wantArtists.map((a) => overlapScore(candArtist, a));
+	const combinedArtistScore =
+		wantArtists.length > 1 ? overlapScore(candArtist, wantArtists.join(' ')) : 0;
+	const artistScore = Math.max(combinedArtistScore, ...artistScores, 0);
+	if (titleScore < 0.7 || artistScore < 0.45) return 0;
+
+	let score = titleScore * 0.65 + artistScore * 0.35;
+	if (wantArtists.length > 1) {
+		// Small tiebreaker when a candidate credits multiple requested artists (e.g. "The Maine & Beach Weather")
+		const avgArtist = artistScores.reduce((s, v) => s + v, 0) / artistScores.length;
+		score += Math.max(avgArtist, combinedArtistScore) * 0.08;
+	}
+	if (isAlternateVariant(rawCandTitle, wantTitle)) {
+		score -= 0.25;
+	}
+	return score;
+}
+
 /** Defense-in-depth: only accept strict HTTPS preview stream URLs. */
 export function sanitizePreviewUrl(raw: string | undefined | null): string | null {
 	if (!raw) return null;
@@ -123,11 +158,8 @@ async function lookupItunes(
 	for (const item of items) {
 		const safeUrl = sanitizePreviewUrl(item.previewUrl);
 		if (!safeUrl || !item.trackName || !item.artistName) continue;
-		if (isSuspiciousCover(item.trackName, item.artistName, title)) continue;
-		const titleScore = overlapScore(item.trackName, title);
-		const artistScore = Math.max(...artists.map((a) => overlapScore(item.artistName!, a)), 0);
-		const score = titleScore * 0.65 + artistScore * 0.35;
-		if (titleScore >= 0.45 && artistScore >= 0.35 && score > bestScore) {
+		const score = scoreCandidate(item.trackName, item.artistName, title, artists);
+		if (score > bestScore) {
 			bestScore = score;
 			bestUrl = safeUrl;
 		}
@@ -158,14 +190,12 @@ async function lookupDeezer(
 	let bestScore = 0;
 	for (const item of items) {
 		const candTitle = item.title_short || item.title || '';
+		const rawTitle = item.title || candTitle;
 		const candArtist = item.artist?.name || '';
 		const safeUrl = sanitizePreviewUrl(item.preview);
 		if (!safeUrl || !candTitle || !candArtist) continue;
-		if (isSuspiciousCover(candTitle, candArtist, title)) continue;
-		const titleScore = overlapScore(candTitle, title);
-		const artistScore = Math.max(...artists.map((a) => overlapScore(candArtist, a)), 0);
-		const score = titleScore * 0.65 + artistScore * 0.35;
-		if (titleScore >= 0.45 && artistScore >= 0.35 && score > bestScore) {
+		const score = scoreCandidate(candTitle, candArtist, title, artists, rawTitle);
+		if (score > bestScore) {
 			bestScore = score;
 			bestUrl = safeUrl;
 		}
@@ -205,7 +235,7 @@ export async function resolvePreview(
 
 	const work = (async () => {
 		const cacheKey = new Request(
-			`https://preview-cache.johnverrone.com/v1/${encodeURIComponent(cacheId)}`
+			`https://preview-cache.johnverrone.com/v2/${encodeURIComponent(cacheId)}`
 		);
 		if (!opts.fresh) {
 			try {

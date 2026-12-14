@@ -710,7 +710,7 @@
 	<title>{data.title} · {data.tagline}</title>
 	<meta
 		name="description"
-		content="A 2am neon drive home through JV's 22 favorite songs of 2026, drink pairings, and the live performance of the year."
+		content={`A 2am neon drive home through JV's ${N} favorite songs of 2026, drink pairings, and the live performance of the year.`}
 	/>
 	<meta name="theme-color" content="#05050a" />
 	<link rel="canonical" href="https://johnverrone.com/music/2026" />
@@ -722,7 +722,7 @@
 	<meta property="og:title" content={`${data.title} · ${data.tagline}`} />
 	<meta
 		property="og:description"
-		content="A 2am neon drive home through JV's 22 favorite songs of 2026, drink pairings, and the live performance of the year."
+		content={`A 2am neon drive home through JV's ${N} favorite songs of 2026, drink pairings, and the live performance of the year.`}
 	/>
 	<meta property="og:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
 	<meta property="og:image:secure_url" content="https://johnverrone.com/images/music/2026/og.jpg" />
@@ -739,7 +739,7 @@
 	<meta name="twitter:title" content={`${data.title} · ${data.tagline}`} />
 	<meta
 		name="twitter:description"
-		content="A 2am neon drive home through JV's 22 favorite songs of 2026, drink pairings, and the live performance of the year."
+		content={`A 2am neon drive home through JV's ${N} favorite songs of 2026, drink pairings, and the live performance of the year.`}
 	/>
 	<meta name="twitter:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
 	<meta

@@ -1,3 +1,4 @@
+import { dev } from '$app/environment';
 import { env } from '$env/dynamic/private';
 import { music2026 } from '$lib/music/2026';
 import { shortTitle, spotifyTrackId, type SpotifyTrackMeta } from '$lib/music/spotify';
@@ -49,7 +50,7 @@ export const load: PageServerLoad = async ({ setHeaders }) => {
 		})
 	);
 
-	// Keep HTML cache short (2m) so short-lived Deezer preview tokens never expire mid-drive.
-	setHeaders({ 'cache-control': 'public, max-age=120' });
+	// Keep HTML cache short (2m) in prod so short-lived Deezer tokens never expire mid-drive; skip in dev for instant reloads.
+	setHeaders({ 'cache-control': dev ? 'no-store' : 'public, max-age=120' });
 	return { spotify, previews };
 };

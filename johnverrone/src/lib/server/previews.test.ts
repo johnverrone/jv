@@ -135,4 +135,69 @@ describe('resolvePreview', () => {
 		expect(refreshed).toBe('https://audio-ssl.itunes.apple.com/mature.m4a');
 		expect(puts).toHaveLength(1);
 	});
+
+	it('rejects partial same-artist title false positives and falls back to Deezer', async () => {
+		const fn = (async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.includes('itunes.apple.com')) {
+				return json(200, {
+					results: [
+						{
+							trackName: 'Do Me Like That',
+							artistName: 'The Paradox',
+							previewUrl: 'https://audio-ssl.itunes.apple.com/wrong.m4a'
+						}
+					]
+				});
+			}
+			return json(200, {
+				data: [
+					{
+						title: 'I Kinda Like That',
+						artist: { name: 'The Paradox' },
+						preview: 'https://cdnt-preview.dzcdn.net/kinda.mp3?hdnea=exp=999'
+					}
+				]
+			});
+		}) as typeof fetch;
+
+		const url = await resolvePreview(
+			{ rank: 12, title: 'I Kinda Like That', artists: ['The Paradox'] },
+			{ fetch: fn, cache: null }
+		);
+		expect(url).toBe('https://cdnt-preview.dzcdn.net/kinda.mp3?hdnea=exp=999');
+	});
+
+	it('prefers the studio original over unsolicited remix/reimagined variants and matches featured artists', async () => {
+		const fn = (async () =>
+			json(200, {
+				results: [
+					{
+						trackName: 'thoughts i have while lying in bed (John the Ghost Remix)',
+						artistName: 'The Maine',
+						previewUrl: 'https://audio-ssl.itunes.apple.com/remix.m4a'
+					},
+					{
+						trackName: 'thoughts i have while lying in bed',
+						artistName: 'The Maine',
+						previewUrl: 'https://audio-ssl.itunes.apple.com/solo.m4a'
+					},
+					{
+						trackName: 'thoughts i have while lying in bed',
+						artistName: 'The Maine & Beach Weather',
+						previewUrl: 'https://audio-ssl.itunes.apple.com/collab.m4a'
+					}
+				]
+			})) as typeof fetch;
+
+		const url = await resolvePreview(
+			{
+				rank: 2,
+				title: 'thoughts i have while lying in bed',
+				artists: ['The Maine', 'Beach Weather']
+			},
+			{ fetch: fn, cache: null }
+		);
+		expect(url).toBe('https://audio-ssl.itunes.apple.com/collab.m4a');
+	});
 });

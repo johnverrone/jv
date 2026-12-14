@@ -140,8 +140,7 @@ export const music2026: MusicWeek2026 = {
 			spotifyUrl: 'https://open.spotify.com/track/5KoNZJsXDXoQrgCMoHY6FO',
 			startSeconds: 103,
 			accent: NEON.cyan,
-			drink: { name: 'Champagne, Straight From the Bottle', glass: 'flute', color: NEON.amber },
-			note: 'My undisputed #1 of 2026. The hook hits like 5am headlights on an empty highway—loud, reckless, and impossible not to scream along to.'
+			drink: { name: 'Double Jack & Coke', glass: 'rocks', color: NEON.amber }
 		},
 		{
 			rank: 2,
@@ -149,7 +148,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['The Maine', 'Beach Weather'],
 			spotifyUrl: 'https://open.spotify.com/track/1K75LoddxhlcgwPByU4CaQ',
 			accent: NEON.pink,
-			drink: { name: 'Whiskey Neat', glass: 'rocks', color: NEON.amber }
+			drink: { name: 'Gin Fizz', glass: 'highball', color: NEON.ice }
 		},
 		{
 			rank: 3,
@@ -157,7 +156,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Honey Revenge'],
 			spotifyUrl: 'https://open.spotify.com/track/1HoeufSZIJVVY9HVGJfSrg',
 			accent: NEON.lime,
-			drink: { name: 'Aperol Spritz', glass: 'wine', color: NEON.amber }
+			drink: { name: 'Spicy Margarita', glass: 'coupe', color: NEON.red }
 		},
 		{
 			rank: 4,
@@ -165,7 +164,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Pierce The Veil'],
 			spotifyUrl: 'https://open.spotify.com/track/3fWibgdtgIie6LKTZ2rUoI',
 			accent: NEON.violet,
-			drink: { name: 'Gin Martini, Two Olives', glass: 'martini', color: NEON.cyan }
+			drink: { name: "Dark 'n' Stormy", glass: 'highball', color: NEON.amber }
 		},
 		{
 			rank: 5,
@@ -174,7 +173,7 @@ export const music2026: MusicWeek2026 = {
 			spotifyUrl: 'https://open.spotify.com/track/7lPuRK4llInMs7m7lGkDCM',
 			startSeconds: 37,
 			accent: NEON.ice,
-			drink: { name: 'Gas Station Coffee', glass: 'mug', color: NEON.amber }
+			drink: { name: 'Coconut Water', glass: 'can', color: NEON.amber }
 		},
 		{
 			rank: 6,
@@ -190,7 +189,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['The Home Team'],
 			spotifyUrl: 'https://open.spotify.com/track/3YAbKZu8vQYOg8ddPOBV3T',
 			accent: NEON.red,
-			drink: { name: 'Tequila Shot, No Lime', glass: 'shot', color: NEON.lime }
+			drink: { name: 'Tequila Soda', glass: 'highball', color: NEON.lime }
 		},
 		{
 			rank: 8,
@@ -198,7 +197,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['STELLA LEFTY'],
 			spotifyUrl: 'https://open.spotify.com/track/6pxf2SRlRfBwnQKcUZCm2s',
 			accent: NEON.cyan,
-			drink: { name: 'Vodka Red Bull', glass: 'highball', color: NEON.red }
+			drink: { name: 'Red Wine', glass: 'wine', color: NEON.red }
 		},
 		{
 			rank: 9,
@@ -206,7 +205,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Bella Kay'],
 			spotifyUrl: 'https://open.spotify.com/track/5IMpnpD0tQVcqWlVIgtAtV',
 			accent: NEON.pink,
-			drink: { name: 'Boxed Wine, Room Temp', glass: 'wine', color: NEON.violet }
+			drink: { name: 'Crisp White Wine', glass: 'wine', color: NEON.violet }
 		},
 		{
 			rank: 10,
@@ -226,11 +225,11 @@ export const music2026: MusicWeek2026 = {
 		},
 		{
 			rank: 12,
-			title: 'Do Me Like That',
+			title: 'I Kinda Like That',
 			artists: ['The Paradox'],
-			spotifyUrl: 'https://open.spotify.com/track/1y6lq1wrAspWEgRJmYb11S',
+			spotifyUrl: 'https://open.spotify.com/track/0d1VAPSDzDRZMNIndiC2x2',
 			accent: NEON.white,
-			drink: { name: 'Dirty Martini', glass: 'martini', color: NEON.lime }
+			drink: { name: 'Whiskey on the Rocks', glass: 'rocks', color: NEON.lime }
 		},
 		{
 			rank: 13,
@@ -238,7 +237,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Falling In Reverse', 'Saraya'],
 			spotifyUrl: 'https://open.spotify.com/track/7uAWPqXthO4pO2Exc8V90t',
 			accent: NEON.cyan,
-			drink: { name: 'Champagne, Straight From the Bottle', glass: 'flute', color: NEON.amber }
+			drink: { name: 'Fireball Shot', glass: 'shot', color: NEON.red }
 		},
 		{
 			rank: 14,
@@ -246,7 +245,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['elijah'],
 			spotifyUrl: 'https://open.spotify.com/track/45LJbBzB4myDfVRGVp69om',
 			accent: NEON.pink,
-			drink: { name: 'Whiskey Neat', glass: 'rocks', color: NEON.amber }
+			drink: { name: 'Whiskey Coke', glass: 'highball', color: NEON.amber }
 		},
 		{
 			rank: 15,
@@ -262,7 +261,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Culture Wars'],
 			spotifyUrl: 'https://open.spotify.com/track/4AsToD0gTVWjyzNKjp1ZzY',
 			accent: NEON.violet,
-			drink: { name: 'Gin Martini, Two Olives', glass: 'martini', color: NEON.cyan }
+			drink: { name: 'Gin Martini', glass: 'martini', color: NEON.cyan }
 		},
 		{
 			rank: 17,
@@ -270,7 +269,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Ruel'],
 			spotifyUrl: 'https://open.spotify.com/track/4yO2xMadKaCLKlP6gT4gVi',
 			accent: NEON.ice,
-			drink: { name: 'Gas Station Coffee', glass: 'mug', color: NEON.amber }
+			drink: { name: 'Coffee in a Diner Mug', glass: 'mug', color: NEON.amber }
 		},
 		{
 			rank: 18,
@@ -278,7 +277,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Oscar Stembridge'],
 			spotifyUrl: 'https://open.spotify.com/track/48vL9BnLGjVR67iMyrj9DZ',
 			accent: NEON.amber,
-			drink: { name: 'French 75', glass: 'coupe', color: NEON.pink }
+			drink: { name: 'Paper Plane', glass: 'coupe', color: NEON.pink }
 		},
 		{
 			rank: 19,
@@ -286,7 +285,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Sam Tompkins'],
 			spotifyUrl: 'https://open.spotify.com/track/10GIpT7gdfHaiJNCJ98Q1S',
 			accent: NEON.red,
-			drink: { name: 'Tequila Shot, No Lime', glass: 'shot', color: NEON.lime }
+			drink: { name: 'Tequila Shot', glass: 'shot', color: NEON.lime }
 		},
 		{
 			rank: 20,
@@ -303,7 +302,7 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Will Linley'],
 			spotifyUrl: 'https://open.spotify.com/track/0McFWtA8kgl5Y92yAuYgwC',
 			accent: NEON.pink,
-			drink: { name: 'Boxed Wine, Room Temp', glass: 'wine', color: NEON.violet }
+			drink: { name: 'Cheap Wine', glass: 'wine', color: NEON.violet }
 		},
 		{
 			rank: 22,
@@ -311,8 +310,31 @@ export const music2026: MusicWeek2026 = {
 			artists: ['Justice', 'Tame Impala', 'SZA', 'King Gizzard & The Lizard Wizard'],
 			spotifyUrl: 'https://open.spotify.com/track/4HCOHRCSQelz2GPX8iTamO',
 			accent: NEON.amber,
-			drink: { name: 'Ice Cold Pilsner', glass: 'pint', color: NEON.amber },
-			note: 'The perfect kickoff for the drive home—lush, hypnotic, and massive through car speakers when the road is still wet.'
+			drink: { name: '6-pack and GTA VI', glass: 'pint', color: NEON.amber }
+		},
+		{
+			rank: 23,
+			title: 'Casi Nada - Pero en Math Pop',
+			artists: ['Jack Bones', 'ANIBAL'],
+			spotifyUrl: 'https://open.spotify.com/track/4Opz4mqoKnuC5tll7R9qOk',
+			accent: NEON.violet,
+			drink: { name: 'Modelo', glass: 'can', color: NEON.red }
+		},
+		{
+			rank: 24,
+			title: 'Hit the Wall',
+			artists: ['Gracie Abrams'],
+			spotifyUrl: 'https://open.spotify.com/track/1U90UBmMrQTx9GNweUA4LZ',
+			accent: NEON.white,
+			drink: { name: 'Dirty Martini', glass: 'martini', color: NEON.lime }
+		},
+		{
+			rank: 25,
+			title: 'Housewife',
+			artists: ['Tate McRae'],
+			spotifyUrl: 'https://open.spotify.com/track/2sFepQNyl1WjpROruP8bJ0',
+			accent: NEON.cyan,
+			drink: { name: 'Vodka Soda', glass: 'highball', color: NEON.lime }
 		}
 	],
 	performance: {
