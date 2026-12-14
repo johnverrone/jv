@@ -661,7 +661,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 	// the road straightens out for the sunrise; must be set before anything is placed
 	const END_Z = signZ(N - 1) - 160;
 	setEnding(END_Z);
-	const TUNNEL: [number, number] = [signZ(TUNNEL_AFTER) - 8, signZ(TUNNEL_AFTER + 1) + 32];
+	const TUNNEL: [number, number] = [signZ(TUNNEL_AFTER) - 18, signZ(TUNNEL_AFTER + 1) + 28];
 	const OVERPASS_Z = signZ(OVERPASS_AFTER) - 45;
 
 	const renderer = new THREE.WebGLRenderer({
@@ -733,7 +733,14 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		tunnel: TUNNEL,
 		overpassZ: OVERPASS_Z,
 		high,
-		clearings: driveIn ? [driveIn.clearing] : [],
+		clearings: [
+			{ x: 10, z: 16, r: 22 },
+			...(driveIn ? [driveIn.clearing] : []),
+			...signs.map((s) => ({
+				...along(s.z, s.lat),
+				r: s.style === 'rooftop' ? 24 : 20
+			}))
+		],
 		noChevron: signs
 			.filter((s) => s.style === 'rooftop')
 			.map((s) => ({ z: s.z, side: s.side }))

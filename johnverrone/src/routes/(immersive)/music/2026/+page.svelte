@@ -1635,29 +1635,30 @@
 	.tracklist ol {
 		list-style: none;
 		padding: 0;
-		margin: 48px 0 0;
+		margin: 40px 0 0;
 		display: grid;
-		gap: 28px;
+		gap: 0;
 	}
 	.tracklist li {
 		display: grid;
-		grid-template-columns: 56px 1fr auto;
+		grid-template-columns: 44px 1fr auto;
 		gap: 16px;
 		align-items: start;
+		padding: 18px 0;
+		border-bottom: 1px solid rgb(255 255 255 / 0.08);
 	}
 	.tracklist .rank {
-		font-size: 1.4rem;
-		color: var(--accent);
-		text-shadow: 0 0 10px var(--accent);
-		letter-spacing: 0;
+		font-size: 1rem;
+		color: rgba(244, 237, 230, 0.45);
+		letter-spacing: 0.02em;
+		padding-top: 6px;
 	}
 	.tracklist h3 {
-		font-family: var(--neon);
-		font-weight: 400;
-		font-size: 2rem;
-		line-height: 1.1;
-		color: var(--accent);
-		text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent);
+		font-family: 'Fira Sans', sans-serif;
+		font-weight: 600;
+		font-size: 1.35rem;
+		line-height: 1.2;
+		color: #f7f2ec;
 	}
 
 	/* 3D-projected Drive-In screen overlay (locked onto the WebGL cinema screen quad) */
@@ -1716,13 +1717,11 @@
 		justify-content: space-between;
 		align-items: center;
 		gap: 16px;
-		background: rgb(10 6 14 / 0.8);
-		backdrop-filter: blur(12px);
-		border: 1px solid rgb(255 178 74 / 0.4);
+		background: rgb(11 9 18 / 0.86);
+		backdrop-filter: blur(14px);
+		border: 1px solid rgb(255 255 255 / 0.12);
 		border-radius: 14px;
-		box-shadow:
-			0 0 0 1px rgb(255 61 154 / 0.16),
-			0 16px 40px rgb(0 0 0 / 0.58);
+		box-shadow: 0 16px 40px rgb(0 0 0 / 0.62);
 		z-index: 5;
 		will-change: opacity, transform;
 	}

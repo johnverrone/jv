@@ -698,12 +698,10 @@
 	}
 	.card {
 		border-radius: 14px;
-		background: rgb(10 7 16 / 0.86);
+		background: rgb(11 9 18 / 0.88);
 		backdrop-filter: blur(14px);
-		border: 1px solid color-mix(in srgb, var(--accent) 45%, rgb(255 255 255 / 0.16));
-		box-shadow:
-			0 12px 34px rgb(0 0 0 / 0.6),
-			0 0 24px color-mix(in srgb, var(--accent) 16%, transparent);
+		border: 1px solid rgb(255 255 255 / 0.12);
+		box-shadow: 0 14px 36px rgb(0 0 0 / 0.65);
 		overflow: hidden;
 	}
 	.bar {

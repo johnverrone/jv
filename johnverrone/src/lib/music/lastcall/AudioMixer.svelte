@@ -128,15 +128,20 @@
 		position: absolute;
 		top: calc(54px + env(safe-area-inset-top, 0px));
 		right: clamp(14px, 3vw, 32px);
-		width: min(276px, calc(100vw - 28px));
-		padding: 12px 14px;
+		width: min(272px, calc(100vw - 48px));
+		padding: 14px 16px;
 		border-radius: 12px;
-		background: rgb(10 7 16 / 0.92);
+		background: rgb(11 9 18 / 0.94);
 		backdrop-filter: blur(14px);
-		border: 1px solid rgb(255 177 59 / 0.42);
-		box-shadow: 0 14px 36px rgb(0 0 0 / 0.68);
+		border: 1px solid rgb(255 255 255 / 0.12);
+		box-shadow: 0 16px 40px rgb(0 0 0 / 0.72);
 		z-index: 9;
 		pointer-events: auto;
+	}
+	@media (max-width: 640px) {
+		.audio-pop {
+			right: 42px;
+		}
 	}
 	.audio-head {
 		display: flex;
@@ -164,21 +169,20 @@
 		font-size: 0.62rem;
 	}
 	.mute-btn {
-		padding: 3px 8px;
+		padding: 3px 9px;
 		border-radius: 999px;
-		border: 1px solid rgb(255 255 255 / 0.25);
-		background: transparent;
-		color: #f4ede6;
+		border: 0;
+		background: rgb(255 255 255 / 0.08);
+		color: rgba(244, 237, 230, 0.85);
 		font-size: 0.58rem;
 		cursor: pointer;
 	}
 	.mute-btn:hover {
-		border-color: #ffb13b;
-		color: #ffb13b;
+		background: rgb(255 255 255 / 0.14);
+		color: #fff6ec;
 	}
 	.mute-btn.is-muted {
-		border-color: rgb(255 61 154 / 0.72);
-		background: rgb(255 61 154 / 0.18);
+		background: rgb(255 61 154 / 0.22);
 		color: #ff9ccc;
 	}
 	.audio-pop input[type='range'] {

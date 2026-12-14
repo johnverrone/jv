@@ -55,7 +55,7 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
 		<aside
-			class="receipt"
+			class="sheet"
 			role="dialog"
 			aria-modal="true"
 			aria-label="Full Tracklist — Music Week 2026"
@@ -63,16 +63,22 @@
 			<header class="head">
 				<div class="head-brand">
 					{#if coverUrl}
-						<img class="album-art" src={coverUrl} alt="Music Week 2026 cover" width="52" height="52" />
+						<img
+							class="album-art"
+							src={coverUrl}
+							alt="Music Week 2026 cover"
+							width="48"
+							height="48"
+						/>
 					{/if}
 					<div>
-						<p class="mono sub">FULL LIST · {tracks.length} SONGS</p>
+						<p class="mono sub">{tracks.length} SONGS · 2026</p>
 						<h2>Music Week 2026</h2>
 					</div>
 				</div>
 				<button
 					bind:this={closeBtn}
-					class="mono close"
+					class="close"
 					type="button"
 					onclick={onClose}
 					aria-label="Close full list"
@@ -82,10 +88,10 @@
 			</header>
 
 			<div class="toolbar">
-				<div class="tabs">
+				<div class="seg" role="group" aria-label="Sort order">
 					<button
 						type="button"
-						class="mono tab-btn"
+						class="mono seg-btn"
 						class:active={sortOrder === 'top'}
 						onclick={() => (sortOrder = 'top')}
 					>
@@ -93,7 +99,7 @@
 					</button>
 					<button
 						type="button"
-						class="mono tab-btn"
+						class="mono seg-btn"
 						class:active={sortOrder === 'countdown'}
 						onclick={() => (sortOrder = 'countdown')}
 					>
@@ -115,9 +121,12 @@
 							onClose();
 						}}
 					>
-						<span class="mono badge pink">LIVE</span>
+						<span class="mono rank star" aria-hidden="true">★</span>
 						<div class="info">
-							<strong>{performance.title}</strong>
+							<div class="title-line">
+								<strong>{performance.title}</strong>
+								<span class="mono live-tag">LIVE</span>
+							</div>
 							<span class="meta">{performance.artist} · {performance.venue}</span>
 						</div>
 						<span class="mono jump">Jump →</span>
@@ -136,14 +145,14 @@
 								onClose();
 							}}
 						>
-							<span class="mono badge">#{t.rank}</span>
+							<span class="mono rank">{String(t.rank).padStart(2, '0')}</span>
 							{#if meta?.cover}
 								<img src={meta.cover.url} alt="" width="40" height="40" class="thumb" />
 							{/if}
 							<div class="info">
 								<strong>{t.title}</strong>
 								<span class="meta">{t.artists.join(', ')}</span>
-								<span class="mono drink">{t.drink.name}</span>
+								<span class="drink">{t.drink.name}</span>
 							</div>
 						</button>
 						{#if meta?.url}
@@ -183,31 +192,31 @@
 		display: flex;
 		justify-content: flex-end;
 	}
-	.receipt {
-		width: min(460px, 100vw);
+	.sheet {
+		width: min(440px, 100vw);
 		height: 100%;
-		background: linear-gradient(180deg, #100c18 0%, #09070f 100%);
-		border-left: 1px solid rgb(255 177 59 / 0.25);
+		background: #0b0912;
+		border-left: 1px solid rgb(255 255 255 / 0.08);
 		display: flex;
 		flex-direction: column;
-		padding: calc(18px + env(safe-area-inset-top, 0px)) 16px
-			calc(16px + env(safe-area-inset-bottom, 0px));
+		padding: calc(18px + env(safe-area-inset-top, 0px)) 0
+			calc(14px + env(safe-area-inset-bottom, 0px));
 		color: #f4ede6;
-		box-shadow: -20px 0 60px rgb(0 0 0 / 0.65);
+		box-shadow: -24px 0 64px rgb(0 0 0 / 0.72);
 	}
 	.mono {
 		font-family: 'Space Mono', monospace;
 		text-transform: uppercase;
-		letter-spacing: 0.12em;
-		font-size: 0.68rem;
+		letter-spacing: 0.1em;
+		font-size: 0.66rem;
 	}
 	.head {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
 		gap: 12px;
-		padding-bottom: 14px;
-		border-bottom: 1px dashed rgb(244 237 230 / 0.22);
+		padding: 0 20px 16px;
+		border-bottom: 1px solid rgb(255 255 255 / 0.07);
 	}
 	.head-brand {
 		display: flex;
@@ -216,111 +225,140 @@
 		min-width: 0;
 	}
 	.album-art {
-		width: 52px;
-		height: 52px;
+		width: 48px;
+		height: 48px;
 		border-radius: 6px;
 		object-fit: cover;
 		flex-shrink: 0;
-		border: 1px solid rgb(255 255 255 / 0.18);
-		box-shadow: 0 4px 16px rgb(255 46 136 / 0.25);
 	}
 	.sub {
-		color: #ffb13b;
-		margin-bottom: 4px;
+		color: rgba(244, 237, 230, 0.5);
+		margin: 0 0 3px;
+		font-size: 0.62rem;
 	}
 	h2 {
 		font-family: 'Anton', sans-serif;
 		font-weight: 400;
-		font-size: 2rem;
+		font-size: 1.75rem;
 		line-height: 1;
 		text-transform: uppercase;
 		margin: 0;
+		color: #f7f2ec;
 	}
 	.close {
-		width: 36px;
-		height: 36px;
-		border-radius: 999px;
-		border: 1px solid rgb(255 255 255 / 0.2);
+		width: 34px;
+		height: 34px;
+		border-radius: 8px;
+		border: 0;
 		background: transparent;
-		color: #f4ede6;
+		color: rgba(244, 237, 230, 0.62);
+		font-size: 1rem;
 		cursor: pointer;
 		display: grid;
 		place-items: center;
+		transition:
+			background 0.15s,
+			color 0.15s;
+	}
+	.close:hover {
+		background: rgb(255 255 255 / 0.08);
+		color: #fff6ec;
 	}
 	.toolbar {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		gap: 10px;
-		padding: 12px 0;
-		border-bottom: 1px dashed rgb(244 237 230 / 0.16);
+		gap: 12px;
+		padding: 12px 20px;
+		border-bottom: 1px solid rgb(255 255 255 / 0.07);
 	}
-	.tabs {
-		display: flex;
-		gap: 6px;
+	.seg {
+		display: inline-flex;
+		padding: 3px;
+		border-radius: 8px;
+		background: rgb(255 255 255 / 0.05);
+		gap: 2px;
 	}
-	.tab-btn {
-		padding: 6px 10px;
-		border-radius: 999px;
-		border: 1px solid rgb(255 255 255 / 0.18);
+	.seg-btn {
+		padding: 5px 10px;
+		border-radius: 6px;
+		border: 0;
 		background: transparent;
-		color: rgba(244, 237, 230, 0.7);
+		color: rgba(244, 237, 230, 0.58);
 		cursor: pointer;
-		font-size: 0.64rem;
+		font-size: 0.62rem;
+		transition:
+			background 0.15s,
+			color 0.15s;
 	}
-	.tab-btn.active {
-		background: rgb(255 177 59 / 0.18);
-		border-color: #ffb13b;
+	.seg-btn.active {
+		background: rgb(255 255 255 / 0.12);
 		color: #fff6ec;
 	}
 	.pl-link {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		color: #1ed760;
+		color: rgba(244, 237, 230, 0.72);
 		text-decoration: none;
-		font-size: 0.66rem;
+		font-size: 0.64rem;
+		transition: color 0.15s;
+	}
+	.pl-link :global(svg) {
+		color: #1ed760;
+	}
+	.pl-link:hover {
+		color: #fff6ec;
 	}
 	.list {
 		flex: 1;
 		overflow-y: auto;
-		padding: 8px 0;
-		display: grid;
-		gap: 6px;
-		align-content: start;
 	}
 	.row {
+		position: relative;
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		border-radius: 10px;
-		border: 1px solid rgb(255 255 255 / 0.08);
-		background: rgb(255 255 255 / 0.025);
-		padding: 8px 10px;
-		transition:
-			border-color 0.15s,
-			background 0.15s;
+		gap: 10px;
+		padding: 11px 20px;
+		border-bottom: 1px solid rgb(255 255 255 / 0.055);
+		background: transparent;
+		transition: background 0.14s;
 	}
-	.row:hover,
+	.row:hover {
+		background: rgb(255 255 255 / 0.035);
+	}
 	.row.current {
-		border-color: color-mix(in srgb, var(--accent, #ff2e88) 65%, transparent);
-		background: rgb(255 255 255 / 0.06);
+		background: rgb(255 255 255 / 0.055);
+	}
+	.row.current::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 6px;
+		bottom: 6px;
+		width: 3px;
+		border-radius: 0 2px 2px 0;
+		background: var(--accent, #ffb13b);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--accent, #ffb13b) 65%, transparent);
 	}
 	.drivein-row {
 		width: 100%;
+		border: 0;
+		border-bottom: 1px solid rgb(255 255 255 / 0.08);
 		text-align: left;
 		cursor: pointer;
 		color: inherit;
-		border-color: rgb(255 61 154 / 0.35);
-		background: rgb(255 61 154 / 0.08);
-		margin-bottom: 6px;
+		background: rgb(255 255 255 / 0.02);
+	}
+	.drivein-row:hover {
+		background: rgb(255 255 255 / 0.05);
 	}
 	.row-main {
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 		background: transparent;
 		border: 0;
 		padding: 0;
@@ -328,21 +366,23 @@
 		color: inherit;
 		cursor: pointer;
 	}
-	.badge {
-		min-width: 38px;
-		text-align: center;
-		padding: 4px 6px;
-		border-radius: 6px;
-		background: rgb(13 107 58 / 0.35);
-		border: 1px solid rgb(13 107 58 / 0.9);
-		color: #e8f8ee;
-		font-size: 0.66rem;
+	.rank {
+		width: 24px;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+		color: rgba(244, 237, 230, 0.4);
+		font-size: 0.72rem;
+		letter-spacing: 0.02em;
 		flex-shrink: 0;
 	}
-	.badge.pink {
-		background: rgb(255 61 154 / 0.25);
-		border-color: #ff3d9a;
-		color: #ff9ccc;
+	.row.current .rank {
+		color: var(--accent, #ffb13b);
+		font-weight: 700;
+	}
+	.rank.star {
+		color: #ff5ca8;
+		font-size: 0.85rem;
+		text-align: center;
 	}
 	.thumb {
 		width: 40px;
@@ -350,60 +390,86 @@
 		border-radius: 4px;
 		flex-shrink: 0;
 		object-fit: cover;
+		background: rgb(255 255 255 / 0.04);
 	}
 	.info {
+		flex: 1;
 		min-width: 0;
 		display: grid;
 		gap: 2px;
 	}
+	.title-line {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.live-tag {
+		font-size: 0.54rem;
+		color: #ff5ca8;
+		letter-spacing: 0.14em;
+		flex-shrink: 0;
+	}
 	.info strong {
 		font-family: 'Fira Sans', sans-serif;
 		font-size: 0.94rem;
-		font-weight: 600;
-		color: #fff6ec;
+		font-weight: 500;
+		color: #f7f2ec;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	.row.current .info strong {
+		color: #ffffff;
+		font-weight: 600;
+	}
 	.meta {
 		font-family: 'Fira Sans', sans-serif;
 		font-size: 0.78rem;
-		color: rgba(244, 237, 230, 0.62);
+		color: rgba(244, 237, 230, 0.54);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.drink {
-		font-size: 0.58rem;
-		color: var(--accent, #ffb13b);
+		font-family: 'Fira Sans', sans-serif;
+		font-size: 0.72rem;
+		color: rgba(255, 204, 138, 0.64);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.jump {
-		color: #3ff0ff;
-		font-size: 0.62rem;
+		color: rgba(244, 237, 230, 0.5);
+		font-size: 0.6rem;
 		flex-shrink: 0;
+	}
+	.drivein-row:hover .jump {
+		color: #fff6ec;
 	}
 	.spot-btn {
-		width: 34px;
-		height: 34px;
-		border-radius: 999px;
+		width: 32px;
+		height: 32px;
+		border-radius: 8px;
 		display: grid;
 		place-items: center;
-		color: #1ed760;
-		background: rgb(30 215 96 / 0.1);
+		color: rgba(244, 237, 230, 0.36);
+		background: transparent;
 		flex-shrink: 0;
+		transition:
+			color 0.15s,
+			background 0.15s;
 	}
 	.spot-btn:hover {
-		background: rgb(30 215 96 / 0.22);
+		color: #1ed760;
+		background: rgb(255 255 255 / 0.06);
 	}
 	.foot {
-		padding-top: 12px;
-		border-top: 1px dashed rgb(244 237 230 / 0.22);
+		padding: 12px 20px 0;
+		border-top: 1px solid rgb(255 255 255 / 0.07);
 		display: flex;
 		justify-content: space-between;
 		font-size: 0.58rem;
-		color: rgba(244, 237, 230, 0.5);
+		color: rgba(244, 237, 230, 0.42);
 	}
 </style>

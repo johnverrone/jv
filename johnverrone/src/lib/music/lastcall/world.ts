@@ -131,17 +131,19 @@ export function buildWorld(scene: THREE.Scene, opts: WorldOptions) {
 		geo.translate(0, 0, (zA + zB) / 2);
 		const pos = geo.attributes.position as THREE.BufferAttribute;
 		const colors = new Float32Array(pos.count * 3);
+		const hillStart = opts.high ? 28 : 34;
 		for (let i = 0; i < pos.count; i++) {
 			const x = pos.getX(i);
 			const z = pos.getZ(i);
-			const d = Math.abs(x - cx(z));
-			let h = ss(24, 95, d) * (4 + 38 * fbm(x * 0.008 + 3, z * 0.006));
-			h += ss(80, 260, d) * 45 * fbm(x * 0.004, z * 0.004 + 7);
-			// the hill the tunnel goes through, with flanks hugging the portals
-			const near = ss(t0 + 90, t0 + 6, z) * ss(t1 - 90, t1 - 6, z);
-			h += near * ss(15, 30, d) * (16 + 10 * vnoise(x * 0.05, z * 0.05));
+			const sl = cx(z - 0.5) - cx(z + 0.5);
+			const d = Math.abs(x - cx(z)) / Math.hypot(1, sl);
+			let h = ss(hillStart, 102, d) * (4 + 38 * fbm(x * 0.008 + 3, z * 0.006));
+			h += ss(82, 260, d) * 45 * fbm(x * 0.004, z * 0.004 + 7);
+			// the hill the tunnel goes through, hugging the bore & portals cleanly without encroaching on neighboring signs
+			const near = ss(t0 + 16, t0 - 2, z) * ss(t1 - 16, t1 + 2, z);
+			h += near * ss(16, 32, d) * (16 + 10 * vnoise(x * 0.05, z * 0.05));
 			for (const c of opts.clearings ?? []) {
-				h *= ss(c.r, c.r * 1.6, Math.hypot(x - c.x, z - c.z));
+				h *= ss(c.r, c.r * 1.45, Math.hypot(x - c.x, z - c.z));
 			}
 			pos.setY(i, h > 0.05 ? h : -0.5);
 			const v = 0.014 + 0.03 * Math.min(1, h / 45) + 0.007 * vnoise(x * 0.3, z * 0.3);
