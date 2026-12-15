@@ -741,7 +741,10 @@
 
 <svelte:head>
 	<title>{data.title} · {data.tagline}</title>
-	<meta name="description" content={`A 2am drive home through JV's ${N} favorite songs of 2026.`} />
+	<meta
+		name="description"
+		content={`${N} songs for '26 — a 2am drive home through JV's favorite tracks of the year.`}
+	/>
 	<meta name="theme-color" content="#05050a" />
 	<link rel="canonical" href="https://johnverrone.com/music/2026" />
 
@@ -752,7 +755,7 @@
 	<meta property="og:title" content={`${data.title} · ${data.tagline}`} />
 	<meta
 		property="og:description"
-		content={`A 2am drive home through JV's ${N} favorite songs of 2026.`}
+		content={`${N} songs for '26 — a 2am drive home through JV's favorite tracks of the year.`}
 	/>
 	<meta property="og:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
 	<meta property="og:image:secure_url" content="https://johnverrone.com/images/music/2026/og.jpg" />
@@ -769,7 +772,7 @@
 	<meta name="twitter:title" content={`${data.title} · ${data.tagline}`} />
 	<meta
 		name="twitter:description"
-		content={`A 2am drive home through JV's ${N} favorite songs of 2026.`}
+		content={`${N} songs for '26 — a 2am drive home through JV's favorite tracks of the year.`}
 	/>
 	<meta name="twitter:image" content="https://johnverrone.com/images/music/2026/og.jpg" />
 	<meta name="twitter:image:alt" content="John - Music Week 2026" />
@@ -1067,7 +1070,7 @@
 					</a>
 					<p class="mono eyebrow">5:52 AM · home</p>
 					<h2>Sun's up.</h2>
-					<p class="lede">That's the drive. Here's the whole mix for the next one.</p>
+					<p class="lede">That's a wrap. Here's a link to the full playlist. Cheers</p>
 					<div class="actions">
 						<a class="btn" href={data.playlistUrl} target="_blank" rel="noreferrer"
 							><SpotifyIcon aria-hidden="true" /> Open on Spotify</a

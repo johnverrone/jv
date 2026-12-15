@@ -5,7 +5,7 @@ The site is the 2am drive home from the afterparty. Route: `/music/2026`
 
 ## Art direction
 
-- **Concept:** night drive + afterparty. Leave the bar, pull up to the Drive-In for the live performance of the year, then cruise past 25 neon highway signs (each with a drink pairing and JV liner note) counting down to the #1 overhead gantry and sunrise.
+- **Concept:** night drive + afterparty. Leave the bar, pull up to the Drive-In for the live performance of the year, then cruise past 26 neon highway signs (each with a drink pairing and JV liner note) counting down to the #1 overhead gantry and sunrise.
 - **Palette:** near-black navy, wet asphalt, sodium-orange streetlights; neon pink / cyan / violet / amber / lime per sign. Dawn is mauve → peach.
 - **Type:** Anton (display, uppercase), Yellowtail (neon script on signs & JV signature), Space Mono (dashboard HUD & road map).
 - **Texture:** windshield rain & tandem wiper ignition sweep (intro), mood-reactive fog, bloom on neon, subtle film grain, chromatic aberration, vignette.
@@ -16,7 +16,7 @@ The site is the 2am drive home from the afterparty. Route: `/music/2026`
 - **3D Engine (`src/lib/music/lastcall/`):**
   - `scene.ts`: Three.js WebGL scene + `EffectComposer` (RenderPass → UnrealBloom → rain/wipers → OutputPass → grade), 4 sign architectural styles (`classic`, `motel`, `rooftop`, `#1 gantry`), instanced streetlight halos, sculpted oncoming traffic, FOV-locked car hood, and 3D→CSS homography projection for the Drive-In screen. All GPU resources are scoped per `createDrive()` instance and cleanly disposed on navigation.
   - `shaders.ts`: wet road Reflector, night→dawn sky with skyline/searchlights, windshield rain + wipers, tunnel tiles, retroreflective highway hardware, final film grade.
-  - `curve.ts` & `layout.ts`: shared road centerline `cx(z)` (mirrored in GLSL) and stop layout (`Parked → Drive-In → #25…#1 → Sunrise`).
+  - `curve.ts` & `layout.ts`: shared road centerline `cx(z)` (mirrored in GLSL) and stop layout (`Parked → Drive-In → #26…#1 → Sunrise`).
   - `world.ts` & `ambience.ts`: hills, Warped Tunnel, overpass ("POP PUNK'S NOT DEAD"), delineators/chevrons/guardrails, Florida palms with neon uplights, power lines.
   - `drivein.ts` & `homography.ts`: 16:9 Drive-In cinema screen + `quadToMatrix3d()` CSS projection so the live `youtube-nocookie` embed sits pixel-for-pixel inside the 3D screen.
   - `textures.ts`, `neon.ts`, `glasses.ts`: procedural canvas textures (shared mile markers, neon titles, drink glass tube geometry).
@@ -27,8 +27,8 @@ The site is the 2am drive home from the afterparty. Route: `/music/2026`
   - `VoiceOverIntro.svelte`: outside-the-bar welcome audio + live synced captions + "Jump in the car →" CTA.
 - **HUD & Navigation:**
   - `AudioMixer.svelte`: header mixer popover with Global Mute, Music volume/mute (mute-only on iOS where volume is hardware-controlled), and Road & Rain SFX volume/mute, plus click-outside dismissal.
-  - `RoadMap.svelte`: interactive top-to-bottom route map along the right edge (`★ → 25…1 → ☀ ▾`) showing the glowing path ahead and jumping straight to any stop.
-  - `BarTab.svelte`: full tracklist escape hatch (`LIST` in the header) with `#1 → #25` / `#25 → #1` sorting, Spotify links, and focus management.
+  - `RoadMap.svelte`: interactive top-to-bottom route map along the right edge (`★ → 26…1 → ☀ ▾`) showing the glowing path ahead and jumping straight to any stop.
+  - `BarTab.svelte`: full tracklist escape hatch (`LIST` in the header) with `#1 → #26` / `#26 → #1` sorting, Spotify links, and focus management.
   - Visual-viewport `.hud-frame` (`100dvh` / `visualViewport`) so iOS Chrome's bottom toolbar never clips bottom controls.
   - Fallbacks: `prefers-reduced-motion`, no WebGL, or `?flat` render a static accessible tracklist.
 

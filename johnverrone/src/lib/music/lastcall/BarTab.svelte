@@ -72,7 +72,7 @@
 						/>
 					{/if}
 					<div>
-						<p class="mono sub">{tracks.length} SONGS · 2026</p>
+						<p class="mono sub">{tracks.length} SONGS FOR '26</p>
 						<h2>Music Week 2026</h2>
 					</div>
 				</div>
