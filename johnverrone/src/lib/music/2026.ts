@@ -339,9 +339,9 @@ export const music2026: MusicWeek2026 = {
 		},
 		{
 			rank: 25,
-			title: 'Casi Nada - Pero en Math Pop',
-			artists: ['Jack Bones', 'ANIBAL'],
-			spotifyUrl: 'https://open.spotify.com/track/4Opz4mqoKnuC5tll7R9qOk',
+			title: 'Algo Temporal - pero en Math Pop',
+			artists: ['ANIBAL', 'Jack Bones', 'Ruben Wan'],
+			spotifyUrl: 'https://open.spotify.com/track/44SdldI9XU2LW9BTMGDyvL',
 			accent: NEON.violet,
 			drink: { name: 'Modelo', glass: 'can', color: NEON.red }
 		},
