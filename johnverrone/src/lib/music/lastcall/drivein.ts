@@ -77,6 +77,9 @@ export interface DriveInScene {
 	corners: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 	/** Terrain is flattened around this. */
 	clearing: { x: number; z: number; r: number };
+	/** Keeps hills, palms, and chevrons clear around the roadside marquee sign. */
+	marqueeClearing: { x: number; z: number; r: number };
+	marqueeNoChevron: { z: number; side: number };
 	parts: NeonPart[];
 	update(t: number, dawn: number): void;
 	dispose(): void;
@@ -223,11 +226,11 @@ export function buildDriveIn(
 		{ mat: borderMat, base: new THREE.Color(0xff3d9a), gain: 1.15 },
 		{ mat: boothTrimMat, base: new THREE.Color(0x22e4ff), gain: 1.5 }
 	];
-	const mz = dwellZ + 26;
-	const m = along(mz, -9.2);
+	const mz = dwellZ + 18;
+	const m = along(mz, 10.2);
 	const marquee = new THREE.Group();
 	marquee.position.set(m.x, 0, m.z);
-	marquee.rotation.y = m.heading + 0.45;
+	marquee.rotation.y = m.heading - 0.35;
 	const board = new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.6, 0.3), dark);
 	board.position.y = 6.2;
 	const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 4.4, 8), dark);
@@ -305,6 +308,8 @@ export function buildDriveIn(
 		screen: screenWorld,
 		corners,
 		clearing: { x: c.x, z: c.z, r: 34 },
+		marqueeClearing: { x: m.x, z: m.z, r: 16 },
+		marqueeNoChevron: { z: mz, side: 1 },
 		parts,
 		update(t, dawn) {
 			screenMat.uniforms.uTime.value = t;
