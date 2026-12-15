@@ -505,9 +505,9 @@
 		}
 	});
 
-	/** Pause Cruise if the Bar Tab drawer is opened or the Drive-In film is playing. */
+	/** Pause Cruise if the Drive-In film is playing. */
 	$effect(() => {
-		if (tabOpen || rolling) stopCruise();
+		if (rolling) stopCruise();
 	});
 
 	/** Unlock environmental audio subtly when the user starts the voice-over outside the bar. */
@@ -559,7 +559,7 @@
 		// Manual wheel or touch gesture takes over cleanly from Cruise Control
 		// without silently opting scroll-only visitors into audio.
 		const onUserDriveIntent = (e: Event) => {
-			if (!cruising) return;
+			if (!cruising || tabOpen) return;
 			const el = e.target as HTMLElement | null;
 			if (el && el.closest('button, a, input, aside, nav, header, .stereo, .mstereo')) return;
 			stopCruise();
