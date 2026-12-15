@@ -24,11 +24,13 @@
 		"@cloudflare/workers-types": "^4.20260610.1",
 		"@iconify-json/fa-solid": "^1.2.1",
 		"@iconify-json/material-symbols": "^1.2.12",
+		"@iconify-json/simple-icons": "^1.2.106",
 		"@sveltejs/adapter-cloudflare": "^7.2.8",
 		"@sveltejs/kit": "^2.15.1",
 		"@sveltejs/vite-plugin-svelte": "^5.0.3",
 		"@types/dom-view-transitions": "^1.0.5",
 		"@types/eslint": "^9.6.1",
+		"@types/three": "0.171.0",
 		"@typescript-eslint/eslint-plugin": "^8.19.0",
 		"@typescript-eslint/parser": "^8.19.0",
 		"@vitest/runner": "^4.1.0",
@@ -52,6 +54,7 @@
 	"type": "module",
 	"dependencies": {
 		"drizzle-orm": "^0.45.2",
-		"heic-to": "^1.5.2"
+		"heic-to": "^1.5.2",
+		"three": "0.171.0"
 	}
 }

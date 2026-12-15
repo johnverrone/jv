@@ -13,8 +13,13 @@
 			</a>
 		</li>
 		<li class="topic">
+			<a href="/music/2026" class="topic-link">
+				<h3>music week 2026</h3>
+			</a>
+		</li>
+		<li class="topic">
 			<a href="/music/2025" class="topic-link">
-				<h3>top songs of 2025</h3>
+				<h3>music week 2025</h3>
 			</a>
 		</li>
 	</ul>
