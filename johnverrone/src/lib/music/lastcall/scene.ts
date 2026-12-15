@@ -735,15 +735,16 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		high,
 		clearings: [
 			{ x: 10, z: 16, r: 22 },
-			...(driveIn ? [driveIn.clearing] : []),
+			...(driveIn ? [driveIn.clearing, driveIn.marqueeClearing] : []),
 			...signs.map((s) => ({
 				...along(s.z, s.lat),
 				r: s.style === 'rooftop' ? 24 : 20
 			}))
 		],
-		noChevron: signs
-			.filter((s) => s.style === 'rooftop')
-			.map((s) => ({ z: s.z, side: s.side }))
+		noChevron: [
+			...(driveIn ? [driveIn.marqueeNoChevron] : []),
+			...signs.filter((s) => s.style === 'rooftop').map((s) => ({ z: s.z, side: s.side }))
+		]
 	});
 
 	/* palms, uplights, power lines — keep the drive-in sightline clear too */
@@ -759,7 +760,7 @@ export async function createDrive(canvas: HTMLCanvasElement, opts: DriveOptions)
 		: null;
 	const avoidList = [
 		...signs.map((s) => ({ ...along(s.z, s.lat), r: s.style === 'rooftop' ? 11 : 8 })),
-		...(driveIn ? [driveIn.clearing] : []),
+		...(driveIn ? [driveIn.clearing, driveIn.marqueeClearing] : []),
 		...(driveInSight ? [driveInSight] : [])
 	];
 	const ambience = buildAmbience(scene, {
