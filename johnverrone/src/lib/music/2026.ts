@@ -107,24 +107,33 @@ export const music2026: MusicWeek2026 = {
 		"That's a wrap on the year. We're finishing a cold one at the bar reminiscing on what got us through the year. Grab the keys, hop in the driver's seat, and buckle up. It's time to take a drive.",
 	signoff: '- jv',
 	voiceOver: {
-		// Drop your recorded voice-over file at static/audio/lastcall-intro.m4a and uncomment:
-		// audioUrl: '/audio/lastcall-intro.m4a',
+		audioUrl: '/audio/lastcall-intro.m4a',
 		speaker: 'jv',
 		lines: [
 			{
 				start: 0,
-				end: 6.0,
-				text: "Hey—glad you made it. Welcome to Music Week 2026 - let's take a look at the tracks that defined my year."
+				end: 3.8,
+				text: "Whatupppppp — welcome to JV's Music Week."
 			},
 			{
-				start: 6.0,
-				end: 10.9,
-				text: 'Every sign on the highway home has a song, a drink pairing, and a quick note from me on why it hit.'
+				start: 3.8,
+				end: 8.1,
+				text: "26 songs for '26 on a late-night drive home from the bar."
 			},
 			{
-				start: 10.9,
-				end: 15.3,
-				text: 'Hop in, turn the key, and let the aux take us all the way to sunrise.'
+				start: 8.1,
+				end: 11.4,
+				text: 'The genres are all over the place, but the vibes are good all the way through.'
+			},
+			{
+				start: 11.4,
+				end: 15.1,
+				text: 'Every song has a drink pairing, and the full list is up in the top right.'
+			},
+			{
+				start: 15.1,
+				end: 19.3,
+				text: 'Stay on Cruise to let me drive, or scroll at your own pace.'
 			}
 		]
 	},
